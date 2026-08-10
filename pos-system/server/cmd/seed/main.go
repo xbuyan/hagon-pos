@@ -1,0 +1,55 @@
+// Run with: go run ./cmd/seed --email admin@example.com --password changeme --name "Owner"
+// Creates the first admin account so you can log into the admin panel and
+// start creating manager accounts from there.
+package main
+
+import (
+	"context"
+	"flag"
+	"log"
+
+	"github.com/joho/godotenv"
+
+	"pos-server/internal/db"
+	"pos-server/internal/utils"
+)
+
+func main() {
+	email := flag.String("email", "", "admin email")
+	password := flag.String("password", "", "admin password (min 8 chars)")
+	name := flag.String("name", "Admin", "admin display name")
+	flag.Parse()
+
+	if *email == "" || *password == "" {
+		log.Fatal("usage: go run ./cmd/seed --email you@example.com --password yourpassword")
+	}
+
+	_ = godotenv.Load()
+
+	pool, err := db.Connect()
+	if err != nil {
+		log.Fatalf("db connect: %v", err)
+	}
+	defer pool.Close()
+
+	if err := db.RunMigrations(pool); err != nil {
+		log.Fatalf("migrations: %v", err)
+	}
+
+	hash, err := utils.HashPassword(*password)
+	if err != nil {
+		log.Fatalf("hash password: %v", err)
+	}
+
+	_, err = pool.Exec(context.Background(), `
+		INSERT INTO users (name, email, password_hash, role)
+		VALUES ($1, $2, $3, 'admin')
+		ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash`,
+		*name, *email, hash,
+	)
+	if err != nil {
+		log.Fatalf("insert admin: %v", err)
+	}
+
+	log.Printf("admin account ready: %s", *email)
+}
