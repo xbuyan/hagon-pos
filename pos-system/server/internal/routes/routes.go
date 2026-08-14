@@ -8,7 +8,6 @@ import (
 
 	"pos-server/internal/handlers"
 	"pos-server/internal/middleware"
-	"pos-server/internal/models"
 )
 
 func Register(r *gin.Engine, db *pgxpool.Pool) {
@@ -17,48 +16,293 @@ func Register(r *gin.Engine, db *pgxpool.Pool) {
 	categories := &handlers.CategoryHandler{DB: db}
 	sales := &handlers.SaleHandler{DB: db}
 	users := &handlers.UserHandler{DB: db}
+	requisitions := &handlers.RequisitionHandler{DB: db}
+	lpo := &handlers.LPOHandler{DB: db}
+	reports := &handlers.ReportHandler{DB: db}
 
+	// Health
 	r.GET("/health", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+		c.JSON(http.StatusOK, gin.H{
+			"status": "ok",
+		})
 	})
 
-	// Public
+	// Authentication
 	r.POST("/api/auth/login", auth.Login)
 
+	// Protected API
 	api := r.Group("/api")
 	api.Use(middleware.RequireAuth())
+
 	{
+		// Current user
 		api.GET("/me", auth.Me)
 
-		// Shared read access: both the manager point (POS terminal) and the
-		// admin point (Next.js admin panel) need the catalog.
-		api.GET("/products", products.List)
-		api.GET("/categories", categories.List)
+		// Products
+		api.GET(
+			"/products",
+			middleware.RequireRole("admin", "manager"),
+			products.List,
+		)
 
-		// Manager point: checkout and same-shift stock lookups.
-		manager := api.Group("")
-		manager.Use(middleware.RequireRole(string(models.RoleManager), string(models.RoleAdmin)))
+		api.POST(
+			"/products",
+			middleware.RequireRole("admin"),
+			products.Create,
+		)
+
+		api.PUT(
+			"/products/:id",
+			middleware.RequireRole("admin"),
+			products.Update,
+		)
+
+		api.DELETE(
+			"/products/:id",
+			middleware.RequireRole("admin"),
+			products.Deactivate,
+		)
+
+		api.PATCH(
+			"/products/:id/stock",
+			middleware.RequireRole("admin", "manager"),
+			products.AdjustStock,
+		)
+
+		// Categories
+		api.GET(
+			"/categories",
+			middleware.RequireRole("admin", "manager"),
+			categories.List,
+		)
+
+		api.POST(
+			"/categories",
+			middleware.RequireRole("admin"),
+			categories.Create,
+		)
+
+		// Sales
+		salesGroup := api.Group("/sales")
+
 		{
-			manager.POST("/sales", sales.Create)
-			manager.GET("/sales", sales.List)
-			manager.GET("/sales/:id", sales.Get)
-			manager.PATCH("/products/:id/stock", products.AdjustStock)
+			salesGroup.POST(
+				"",
+				middleware.RequireRole("admin", "manager"),
+				sales.Create,
+			)
+
+			salesGroup.GET(
+				"",
+				middleware.RequireRole("admin", "manager"),
+				sales.List,
+			)
+
+			salesGroup.GET(
+				"/:id",
+				middleware.RequireRole("admin", "manager"),
+				sales.Get,
+			)
+
+			salesGroup.GET(
+				"/:id/pdf",
+				middleware.RequireRole("admin", "manager"),
+				sales.PDF,
+			)
+
+			salesGroup.POST(
+				"/:id/void",
+				middleware.RequireRole("admin", "manager"),
+				sales.Void,
+			)
+
+			salesGroup.POST(
+				"/:id/return",
+				middleware.RequireRole("admin", "manager"),
+				sales.ReturnSale,
+			)
 		}
 
-		// Admin point: catalog management, staff accounts, voids, reports.
-		admin := api.Group("")
-		admin.Use(middleware.RequireRole(string(models.RoleAdmin)))
+		// Users
+		adminGroup := api.Group("")
+		adminGroup.Use(middleware.RequireRole("admin"))
+
 		{
-			admin.POST("/products", products.Create)
-			admin.PUT("/products/:id", products.Update)
-			admin.DELETE("/products/:id", products.Deactivate)
-			admin.POST("/categories", categories.Create)
+			adminGroup.GET(
+				"/users",
+				users.List,
+			)
 
-			admin.POST("/sales/:id/void", sales.Void)
+			adminGroup.POST(
+				"/users",
+				users.Create,
+			)
 
-			admin.GET("/users", users.List)
-			admin.POST("/users", users.Create)
-			admin.PATCH("/users/:id/active", users.SetActive)
+			adminGroup.PATCH(
+				"/users/:id/active",
+				users.SetActive,
+			)
+
+			adminGroup.GET(
+				"/users/roles",
+				users.ListRoles,
+			)
+
+			adminGroup.GET(
+				"/users/stores",
+				users.ListStores,
+			)
+
+			adminGroup.POST(
+				"/users/stores",
+				users.CreateStore,
+			)
+		}
+
+		// Requisitions
+		reqGroup := api.Group("/requisitions")
+
+		{
+			reqGroup.POST(
+				"",
+				middleware.RequireRole("admin", "manager"),
+				requisitions.Create,
+			)
+
+			reqGroup.GET(
+				"",
+				middleware.RequireRole("admin", "manager"),
+				requisitions.List,
+			)
+
+			reqGroup.GET(
+				"/:id",
+				middleware.RequireRole("admin", "manager"),
+				requisitions.Get,
+			)
+
+			reqGroup.PUT(
+				"/:id",
+				middleware.RequireRole("admin", "manager"),
+				requisitions.Update,
+			)
+
+			reqGroup.POST(
+				"/:id/:action",
+				middleware.RequireRole("admin", "manager"),
+				requisitions.TransitionWorkflow,
+			)
+		}
+
+		// LPO
+		lpoGroup := api.Group("/lpos")
+
+		{
+			lpoGroup.POST(
+				"",
+				middleware.RequireRole("admin"),
+				lpo.Create,
+			)
+
+			lpoGroup.GET(
+				"",
+				middleware.RequireRole("admin", "manager"),
+				lpo.List,
+			)
+
+			lpoGroup.GET(
+				"/:id",
+				middleware.RequireRole("admin", "manager"),
+				lpo.Get,
+			)
+
+			lpoGroup.GET(
+				"/:id/pdf",
+				middleware.RequireRole("admin", "manager"),
+				lpo.PDF,
+			)
+
+			lpoGroup.POST(
+				"/:id/send",
+				middleware.RequireRole("admin"),
+				lpo.Send,
+			)
+
+			lpoGroup.POST(
+				"/:id/receive",
+				middleware.RequireRole("admin", "manager"),
+				lpo.ReceiveGoods,
+			)
+
+			lpoGroup.POST(
+				"/:id/cancel",
+				middleware.RequireRole("admin"),
+				lpo.Cancel,
+			)
+		}
+
+		// Suppliers
+		supGroup := api.Group("/suppliers")
+
+		{
+			supGroup.GET(
+				"",
+				middleware.RequireRole("admin", "manager"),
+				lpo.ListSuppliers,
+			)
+
+			supGroup.POST(
+				"",
+				middleware.RequireRole("admin"),
+				lpo.CreateSupplier,
+			)
+
+			supGroup.GET(
+				"/performance",
+				middleware.RequireRole("admin", "manager"),
+				lpo.SupplierPerformance,
+			)
+		}
+
+		// Reports
+		repGroup := api.Group("/reports")
+
+		{
+			repGroup.GET(
+				"/stock-valuation",
+				middleware.RequireRole("admin", "manager"),
+				reports.StockValuation,
+			)
+
+			repGroup.GET(
+				"/stock-turnover",
+				middleware.RequireRole("admin", "manager"),
+				reports.StockTurnover,
+			)
+
+			repGroup.GET(
+				"/slow-moving",
+				middleware.RequireRole("admin", "manager"),
+				reports.SlowMovingStock,
+			)
+
+			repGroup.GET(
+				"/abc-analysis",
+				middleware.RequireRole("admin", "manager"),
+				reports.ABCAnalysis,
+			)
+
+			repGroup.GET(
+				"/reorder-suggestions",
+				middleware.RequireRole("admin", "manager"),
+				reports.ReorderSuggestions,
+			)
+
+			repGroup.GET(
+				"/sales-analysis",
+				middleware.RequireRole("admin", "manager"),
+				reports.SalesAnalysis,
+			)
 		}
 	}
 }

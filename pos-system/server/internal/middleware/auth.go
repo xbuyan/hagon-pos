@@ -9,40 +9,90 @@ import (
 	"pos-server/internal/utils"
 )
 
-// RequireAuth validates the Bearer token and stores user_id / role in context.
+// RequireAuth validates the Bearer token and stores
+// the user ID and role in the Gin context.
 func RequireAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		header := c.GetHeader("Authorization")
-		if header == "" || !strings.HasPrefix(header, "Bearer ") {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "missing bearer token"})
+
+		if header == "" {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"error": "missing authorization header",
+			})
 			return
 		}
-		tokenStr := strings.TrimPrefix(header, "Bearer ")
+
+		if !strings.HasPrefix(header, "Bearer ") {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"error": "invalid authorization header",
+			})
+			return
+		}
+
+		tokenStr := strings.TrimSpace(
+			strings.TrimPrefix(header, "Bearer "),
+		)
+
+		if tokenStr == "" {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"error": "missing bearer token",
+			})
+			return
+		}
+
 		claims, err := utils.ParseToken(tokenStr)
 		if err != nil {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid token"})
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"error": "invalid or expired token",
+			})
 			return
 		}
+
+		// Store authentication information in Gin context.
 		c.Set("user_id", claims.UserID)
 		c.Set("role", claims.Role)
+
 		c.Next()
 	}
 }
 
-// RequireRole restricts a route group to specific roles, e.g. admin-only endpoints.
-// The manager point and admin point share the same API; this is what tells them apart.
+// RequireRole restricts a route to specific roles.
+//
+// Example:
+//
+//	RequireRole("admin")
+//
+// or:
+//
+//	RequireRole("admin", "manager")
 func RequireRole(roles ...string) gin.HandlerFunc {
-	allowed := make(map[string]bool, len(roles))
-	for _, r := range roles {
-		allowed[r] = true
-	}
 	return func(c *gin.Context) {
-		role, _ := c.Get("role")
-		roleStr, _ := role.(string)
-		if !allowed[roleStr] {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "insufficient permissions"})
+		roleValue, exists := c.Get("role")
+
+		if !exists {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"error": "authentication required",
+			})
 			return
 		}
-		c.Next()
+
+		role, ok := roleValue.(string)
+		if !ok || role == "" {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+				"error": "invalid user role",
+			})
+			return
+		}
+
+		for _, allowedRole := range roles {
+			if role == allowedRole {
+				c.Next()
+				return
+			}
+		}
+
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
+			"error": "insufficient permissions",
+		})
 	}
 }

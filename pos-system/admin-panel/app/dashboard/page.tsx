@@ -11,17 +11,28 @@ export default function DashboardPage() {
   const [sales, setSales] = useState<Sale[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    (async () => {
+useEffect(() => {
+  async function loadDashboard() {
+    try {
       const [productsRes, salesRes] = await Promise.all([
         api.get<Product[]>("/products?all=true"),
         api.get<Sale[]>("/sales"),
       ]);
+
       setProducts(productsRes.data);
       setSales(salesRes.data);
+    } catch (err: any) {
+      console.error("DASHBOARD API ERROR:", err);
+      console.error("STATUS:", err.response?.status);
+      console.error("DATA:", err.response?.data);
+      console.error("URL:", err.config?.url);
+    } finally {
       setLoading(false);
-    })();
-  }, []);
+    }
+  }
+
+  loadDashboard();
+}, []);
 
   const today = new Date().toDateString();
   const todaysSales = sales.filter(

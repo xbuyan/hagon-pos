@@ -22,56 +22,135 @@ type loginRequest struct {
 
 func (h *AuthHandler) Login(c *gin.Context) {
 	var req loginRequest
+
+	// Parse request body
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": err.Error(),
+		})
 		return
 	}
 
 	var user models.User
-	row := h.DB.QueryRow(context.Background(),
-		`SELECT id, name, email, password_hash, role, active FROM users WHERE email=$1`, req.Email)
-	if err := row.Scan(&user.ID, &user.Name, &user.Email, &user.PasswordHash, &user.Role, &user.Active); err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
-		return
-	}
 
-	if !user.Active {
-		c.JSON(http.StatusForbidden, gin.H{"error": "account disabled"})
-		return
-	}
+	// Current schema:
+	// users(id, name, email, password_hash, role, active, ...)
+	err := h.DB.QueryRow(
+		context.Background(),
+		`
+		SELECT
+			id,
+			name,
+			email,
+			password_hash,
+			role,
+			active
+		FROM users
+		WHERE email = $1
+		`,
+		req.Email,
+	).Scan(
+		&user.ID,
+		&user.Name,
+		&user.Email,
+		&user.PasswordHash,
+		&user.RoleName,
+		&user.Active,
+	)
 
-	if !utils.CheckPassword(user.PasswordHash, req.Password) {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid credentials"})
-		return
-	}
-
-	token, err := utils.GenerateToken(user.ID, string(user.Role))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not generate token"})
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"error": "invalid credentials",
+		})
+		return
+	}
+
+	// Check whether the account is active.
+	if !user.Active {
+		c.JSON(http.StatusForbidden, gin.H{
+			"error": "account is inactive",
+		})
+		return
+	}
+
+	// Check password.
+	if !utils.CheckPassword(user.PasswordHash, req.Password) {
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"error": "invalid credentials",
+		})
+		return
+	}
+
+	// Generate JWT.
+	token, err := utils.GenerateToken(
+		user.ID,
+		user.RoleName,
+		[]string{},
+	)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"error": "could not generate token",
+		})
 		return
 	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"token": token,
 		"user": gin.H{
-			"id":    user.ID,
-			"name":  user.Name,
-			"email": user.Email,
-			"role":  user.Role,
+			"id":     user.ID,
+			"name":   user.Name,
+			"email":  user.Email,
+			"role":   user.RoleName,
+			"active": user.Active,
 		},
 	})
 }
 
 func (h *AuthHandler) Me(c *gin.Context) {
-	userID, _ := c.Get("user_id")
+	userID, exists := c.Get("user_id")
 
-	var user models.User
-	row := h.DB.QueryRow(context.Background(),
-		`SELECT id, name, email, role, active FROM users WHERE id=$1`, userID)
-	if err := row.Scan(&user.ID, &user.Name, &user.Email, &user.Role, &user.Active); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "user not found"})
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{
+			"error": "unauthorized",
+		})
 		return
 	}
 
-	c.JSON(http.StatusOK, user)
+	var user models.User
+
+	err := h.DB.QueryRow(
+		context.Background(),
+		`
+		SELECT
+			id,
+			name,
+			email,
+			role,
+			active
+		FROM users
+		WHERE id = $1
+		`,
+		userID,
+	).Scan(
+		&user.ID,
+		&user.Name,
+		&user.Email,
+		&user.RoleName,
+		&user.Active,
+	)
+
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{
+			"error": "user not found",
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"id":     user.ID,
+		"name":   user.Name,
+		"email":  user.Email,
+		"role":   user.RoleName,
+		"active": user.Active,
+	})
 }

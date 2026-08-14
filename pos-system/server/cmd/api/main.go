@@ -1,15 +1,19 @@
 package main
 
 import (
+	"context"
 	"log"
 	"os"
+	"time"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 
 	"pos-server/internal/db"
+	"pos-server/internal/handlers"
 	"pos-server/internal/routes"
+	"pos-server/internal/utils"
 )
 
 func main() {
@@ -28,10 +32,51 @@ func main() {
 		log.Fatalf("failed to run migrations: %v", err)
 	}
 
+	// Initialize Redis / in-memory cache
+	utils.InitCache()
+
+	// Launch scheduled goroutine for low stock checks & auto requisition drafting
+	reqHandler := &handlers.RequisitionHandler{DB: pool}
+	go func() {
+		// Wait a bit on startup
+		time.Sleep(10 * time.Second)
+		for {
+			log.Println("running background low-stock auto-requisition scan...")
+
+			// Find admin user ID to associate with auto-draft requisitions
+			var adminUserID string
+			err := pool.QueryRow(context.Background(), `
+				SELECT u.id FROM users u 
+				JOIN roles r ON u.role_id = r.id 
+				WHERE r.name = 'admin' LIMIT 1`).Scan(&adminUserID)
+
+			if err == nil && adminUserID != "" {
+				err = reqHandler.AutoDraftLowStock(context.Background(), adminUserID)
+				if err != nil {
+					log.Printf("error in background auto-draft requisition: %v", err)
+				} else {
+					log.Println("background low-stock scan complete.")
+				}
+			} else {
+				log.Println("warning: no admin user found for auto-requisition mapping")
+			}
+
+			// Repeat every 1 hour
+			time.Sleep(1 * time.Hour)
+		}
+	}()
+
 	router := gin.Default()
 
 	router.Use(cors.New(cors.Config{
-		AllowOrigins:     []string{"http://localhost:1420", "http://localhost:3000", "tauri://localhost"},
+		AllowOriginFunc: func(origin string) bool {
+			switch origin {
+			case "http://localhost:1420", "http://localhost:3000", "tauri://localhost":
+				return true
+			default:
+				return false
+			}
+		},
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization"},
 		AllowCredentials: true,

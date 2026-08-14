@@ -6,13 +6,13 @@ import { useAuthStore } from "@/store/authStore";
 import ProductGrid from "@/components/ProductGrid";
 import Cart from "@/components/Cart";
 import CheckoutModal from "@/components/CheckoutModal";
+import styles from "../styles/pos.module.css";
 
 export default function POS() {
   const [products, setProducts] = useState<Product[]>([]);
   const [search, setSearch] = useState("");
   const [showCheckout, setShowCheckout] = useState(false);
   const [lastReceipt, setLastReceipt] = useState<string | null>(null);
-
   const lines = useCartStore((s) => s.lines);
   const addProduct = useCartStore((s) => s.addProduct);
   const clearCart = useCartStore((s) => s.clear);
@@ -29,21 +29,38 @@ export default function POS() {
     setProducts(res.data);
   }
 
-  async function handleConfirm(paymentMethod: string, amountTenderedCents?: number) {
+  async function handleConfirm(
+    paymentMethod: string,
+    amountTenderedCents?: number
+  ) {
+    const total = subtotal;
+
     const res = await api.post("/sales", {
-      items: lines.map((l) => ({ product_id: l.product.id, quantity: l.quantity })),
-      payment_method: paymentMethod,
-      amount_tendered_cents: amountTenderedCents,
+      items: lines.map((l) => ({
+        product_id: l.product.id,
+        quantity: l.quantity,
+      })),
+
+      payments: [
+        {
+          method: paymentMethod,
+          amount_cents:
+            paymentMethod === "cash" ? amountTenderedCents ?? 0 : total,
+          reference: "",
+        },
+      ],
+
+      amount_tendered_cents:
+        paymentMethod === "cash" ? amountTenderedCents : undefined,
+
       discount_cents: 0,
       tax_cents: 0,
     });
 
-    // The Go receipt-printer service listens for new sales (e.g. via a queue
-    // or by polling `printed=false`) and sends this receipt_no to the printer.
     setLastReceipt(res.data.receipt_no);
     setShowCheckout(false);
     clearCart();
-    loadProducts(); // refresh stock counts
+    loadProducts();
   }
 
   const filtered = products.filter((p) =>
@@ -51,41 +68,44 @@ export default function POS() {
   );
 
   return (
-    <div style={styles.page}>
-      <header style={styles.header}>
+    <div className={styles.page}>
+      <header className={styles.header}>
         <div>
-          <h1 style={styles.brand}>POS Terminal</h1>
-          <span style={styles.userTag}>
+          <h1 className={styles.brand}>POS Terminal</h1>
+          <span className={styles.userTag}>
             {user?.name} · {user?.role}
           </span>
         </div>
-        <div style={styles.headerActions}>
+        <div className={styles.headerActions}>
           <input
-            style={styles.search}
+            className={styles.search}
             placeholder="Search products..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          <button style={styles.logoutBtn} onClick={logout}>
+          <button className={styles.logoutBtn} onClick={logout}>
             Log out
           </button>
         </div>
       </header>
 
       {lastReceipt && (
-        <div style={styles.toast}>
+        <div className={styles.toast}>
           Sale complete — receipt {lastReceipt} sent to printer.
-          <button style={styles.toastClose} onClick={() => setLastReceipt(null)}>
+          <button
+            className={styles.toastClose}
+            onClick={() => setLastReceipt(null)}
+          >
             ×
           </button>
         </div>
       )}
 
-      <div style={styles.body}>
-        <div style={styles.gridWrap}>
+      <div className={styles.body}>
+        <div className={styles.gridWrap}>
           <ProductGrid products={filtered} onSelect={addProduct} />
         </div>
-        <div style={styles.cartWrap}>
+        <div className={styles.cartWrap}>
           <Cart lines={lines} onCheckout={() => setShowCheckout(true)} />
         </div>
       </div>
@@ -100,38 +120,3 @@ export default function POS() {
     </div>
   );
 }
-
-const styles: Record<string, React.CSSProperties> = {
-  page: { display: "flex", flexDirection: "column", height: "100vh", background: "#f1f5f9" },
-  header: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    padding: "14px 20px",
-    background: "#fff",
-    borderBottom: "1px solid #e2e8f0",
-  },
-  brand: { margin: 0, fontSize: 18 },
-  userTag: { fontSize: 12, color: "#64748b" },
-  headerActions: { display: "flex", gap: 10, alignItems: "center" },
-  search: { padding: "8px 12px", borderRadius: 8, border: "1px solid #cbd5e1", width: 220 },
-  logoutBtn: {
-    padding: "8px 14px",
-    borderRadius: 8,
-    border: "1px solid #cbd5e1",
-    background: "#fff",
-    cursor: "pointer",
-  },
-  toast: {
-    background: "#dcfce7",
-    color: "#166534",
-    padding: "8px 20px",
-    display: "flex",
-    justifyContent: "space-between",
-    fontSize: 13,
-  },
-  toastClose: { border: "none", background: "none", cursor: "pointer", color: "#166534" },
-  body: { flex: 1, display: "grid", gridTemplateColumns: "1fr 360px", gap: 16, padding: 16, overflow: "hidden" },
-  gridWrap: { background: "#fff", borderRadius: 12, padding: 16, overflow: "hidden", display: "flex" },
-  cartWrap: { background: "#fff", borderRadius: 12, padding: 16, overflow: "hidden" },
-};
