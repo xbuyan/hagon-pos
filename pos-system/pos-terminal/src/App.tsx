@@ -9,6 +9,10 @@ import StockMonitoring from "@/pages/StockMonitoring";
 import ManagersAdmin from "@/pages/ManagersAdmin";
 import Procurement from "@/pages/Procurement";
 import Reports from "@/pages/Reports";
+import GRNManagement from "@/pages/GRNManagement";
+import CashRegister from "@/pages/CashRegister";
+import Reconciliation from "@/pages/Reconciliation";
+import Customers from "@/pages/Customers";
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const token = useAuthStore((s) => s.token);
@@ -28,10 +32,7 @@ export default function App() {
           </ProtectedRoute>
         }
       />
-      <Route
-        path="/pos"
-        element={<Navigate to="/" replace />}
-      />
+      <Route path="/pos" element={<Navigate to="/" replace />} />
       <Route
         path="/dashboard"
         element={
@@ -57,10 +58,34 @@ export default function App() {
         }
       />
       <Route
-        path="/managers"
+        path="/grn"
         element={
           <ProtectedRoute>
-            <ManagersAdmin />
+            <GRNManagement />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/register"
+        element={
+          <ProtectedRoute>
+            <CashRegister />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/customers"
+        element={
+          <ProtectedRoute>
+            <Customers />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/reconciliation"
+        element={
+          <ProtectedRoute>
+            <Reconciliation />
           </ProtectedRoute>
         }
       />
@@ -77,6 +102,14 @@ export default function App() {
         element={
           <ProtectedRoute>
             <Reports />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/managers"
+        element={
+          <ProtectedRoute>
+            <ManagersAdmin />
           </ProtectedRoute>
         }
       />

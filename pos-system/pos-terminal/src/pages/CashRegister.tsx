@@ -1,0 +1,723 @@
+import React, { useEffect, useState } from "react";
+import { TillSession } from "@/types";
+import { OfflineEngine } from "@/api/offlineEngine";
+import { formatMoney } from "@/hooks/money";
+import { useAuthStore } from "@/store/authStore";
+import {
+  Coins,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Lock,
+  Unlock,
+  CheckCircle2,
+  AlertTriangle,
+  History,
+  FileSpreadsheet,
+  X,
+} from "lucide-react";
+
+export default function CashRegister() {
+  const { user } = useAuthStore();
+  const [activeSession, setActiveSession] = useState<TillSession | null>(null);
+
+  // Modals
+  const [showOpenModal, setShowOpenModal] = useState(false);
+  const [showCloseModal, setShowCloseModal] = useState(false);
+  const [showMovementModal, setShowMovementModal] = useState(false);
+  const [movementType, setMovementType] = useState<"CASH_IN" | "CASH_OUT" | "PETTY_CASH" | "CASH_DROP">("CASH_IN");
+
+  // Inputs
+  const [floatStr, setFloatStr] = useState("5000");
+  const [movementAmountStr, setMovementAmountStr] = useState("");
+  const [movementReason, setMovementReason] = useState("");
+  const [countedCashStr, setCountedCashStr] = useState("");
+  const [closeNotes, setCloseNotes] = useState("");
+
+  useEffect(() => {
+    loadSession();
+  }, []);
+
+  function loadSession() {
+    const session = OfflineEngine.getActiveTill();
+    setActiveSession(session);
+  }
+
+  const handleOpenTill = (e: React.FormEvent) => {
+    e.preventDefault();
+    const floatCents = Math.round(parseFloat(floatStr || "0") * 100);
+    const session = OfflineEngine.openTill(
+      user?.id || "usr-1",
+      user?.name || "Cashier",
+      floatCents
+    );
+    setActiveSession(session);
+    setShowOpenModal(false);
+  };
+
+  const handleCashMovementSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const amountCents = Math.round(parseFloat(movementAmountStr || "0") * 100);
+    if (amountCents <= 0) return;
+
+    const updated = OfflineEngine.recordCashMovement(
+      movementType,
+      amountCents,
+      movementReason || movementType,
+      user?.name || "Cashier"
+    );
+    setActiveSession(updated);
+    setMovementAmountStr("");
+    setMovementReason("");
+    setShowMovementModal(false);
+  };
+
+  const handleCloseTill = (e: React.FormEvent) => {
+    e.preventDefault();
+    const countedCents = Math.round(parseFloat(countedCashStr || "0") * 100);
+    OfflineEngine.closeTill(countedCents, closeNotes);
+    setShowCloseModal(false);
+    setCountedCashStr("");
+    loadSession();
+    alert("Till session closed and archived into End-of-Day reconciliation records.");
+  };
+
+  const expectedCents = activeSession ? activeSession.expected_cash_cents : 0;
+  const countedCents = countedCashStr ? Math.round(parseFloat(countedCashStr) * 100) : 0;
+  const varianceCents = countedCents - expectedCents;
+
+  return (
+    <div style={styles.container}>
+      {/* Header */}
+      <div style={styles.topHeader}>
+        <div>
+          <h1 style={styles.pageTitle}>Cash Register &amp; Till Management</h1>
+          <div style={styles.pageSubtitle}>
+            Cash drawer audit, opening float control, petty cash drops, and end-of-day reconciliation
+          </div>
+        </div>
+
+        <div style={styles.headerActions}>
+          {!activeSession ? (
+            <button
+              style={styles.btnPrimary}
+              onClick={() => setShowOpenModal(true)}
+            >
+              <Unlock size={16} />
+              <span>Open Cash Till</span>
+            </button>
+          ) : (
+            <button
+              style={styles.btnCloseTill}
+              onClick={() => {
+                setCountedCashStr(String(activeSession.expected_cash_cents / 100));
+                setShowCloseModal(true);
+              }}
+            >
+              <Lock size={16} />
+              <span>Close Till &amp; Count Cash</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Till Status Banner */}
+      {!activeSession ? (
+        <div style={styles.closedBanner}>
+          <AlertTriangle size={24} color="#f59e0b" />
+          <div style={{ flex: 1 }}>
+            <div style={{ fontWeight: 800, fontSize: 16, color: "#ffffff" }}>
+              Cash Till Register is Currently Closed
+            </div>
+            <div style={{ color: "#a1a1aa", fontSize: 13, marginTop: 2 }}>
+              Open a new shift session with an opening cash float to begin recording drawer cash sales.
+            </div>
+          </div>
+          <button style={styles.btnPrimary} onClick={() => setShowOpenModal(true)}>
+            Open Shift Till
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* Active Session KPI Cards */}
+          <div style={styles.kpiGrid}>
+            <div style={styles.kpiCard}>
+              <div style={styles.kpiLabel}>EXPECTED DRAWER CASH</div>
+              <div style={styles.kpiValueHighlight}>
+                {formatMoney(activeSession.expected_cash_cents)}
+              </div>
+              <div style={styles.kpiSub}>System calculated balance</div>
+            </div>
+
+            <div style={styles.kpiCard}>
+              <div style={styles.kpiLabel}>OPENING FLOAT</div>
+              <div style={styles.kpiValue}>
+                {formatMoney(activeSession.opening_float_cents)}
+              </div>
+              <div style={styles.kpiSub}>Shift start deposit</div>
+            </div>
+
+            <div style={styles.kpiCard}>
+              <div style={styles.kpiLabel}>CASH SALES TODAY</div>
+              <div style={{ ...styles.kpiValue, color: "#10b981" }}>
+                {formatMoney(activeSession.cash_sales_cents)}
+              </div>
+              <div style={styles.kpiSub}>Received from retail checkout</div>
+            </div>
+
+            <div style={styles.kpiCard}>
+              <div style={styles.kpiLabel}>CASH DROPS / OUT</div>
+              <div style={{ ...styles.kpiValue, color: "#ef4444" }}>
+                {formatMoney(activeSession.cash_out_cents)}
+              </div>
+              <div style={styles.kpiSub}>Petty cash &amp; safe drops</div>
+            </div>
+          </div>
+
+          {/* Quick Drawer Actions Bar */}
+          <div style={styles.quickBar}>
+            <span style={{ fontSize: 12, fontWeight: 700, color: "#a1a1aa" }}>QUICK DRAWER ACTIONS:</span>
+            <div style={{ display: "flex", gap: 10 }}>
+              <button
+                style={styles.actionPillIn}
+                onClick={() => {
+                  setMovementType("CASH_IN");
+                  setShowMovementModal(true);
+                }}
+              >
+                <ArrowDownLeft size={14} />
+                <span>Cash In / Deposit</span>
+              </button>
+
+              <button
+                style={styles.actionPillOut}
+                onClick={() => {
+                  setMovementType("PETTY_CASH");
+                  setShowMovementModal(true);
+                }}
+              >
+                <ArrowUpRight size={14} />
+                <span>Petty Cash Expense</span>
+              </button>
+
+              <button
+                style={styles.actionPillDrop}
+                onClick={() => {
+                  setMovementType("CASH_DROP");
+                  setShowMovementModal(true);
+                }}
+              >
+                <Lock size={14} />
+                <span>Safe Cash Drop</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Drawer Movements Ledger Table */}
+          <div style={styles.tableCard}>
+            <div style={styles.tableCardHeader}>
+              <div style={{ fontWeight: 800, fontSize: 15, color: "#ffffff" }}>
+                Active Till Cash Movements Log
+              </div>
+              <div style={{ fontSize: 12, color: "#a1a1aa" }}>
+                Shift opened at {new Date(activeSession.opened_at).toLocaleTimeString()} by {activeSession.cashier_name}
+              </div>
+            </div>
+
+            <table style={styles.table}>
+              <thead>
+                <tr style={styles.tableHeadRow}>
+                  <th style={styles.th}>Timestamp</th>
+                  <th style={styles.th}>Type</th>
+                  <th style={styles.th}>Description / Reason</th>
+                  <th style={styles.th}>Authorized By</th>
+                  <th style={{ ...styles.th, textAlign: "right" }}>Amount (KES)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeSession.movements.map((m) => {
+                  const isIn = m.type === "CASH_IN";
+                  return (
+                    <tr key={m.id} style={styles.tableRow}>
+                      <td style={styles.td}>
+                        {new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                      </td>
+                      <td style={styles.td}>
+                        <span
+                          style={{
+                            ...styles.moveTypeBadge,
+                            backgroundColor: isIn ? "rgba(16, 185, 129, 0.12)" : "rgba(220, 38, 38, 0.15)",
+                            color: isIn ? "#34d399" : "#f87171",
+                          }}
+                        >
+                          {m.type.replace("_", " ")}
+                        </span>
+                      </td>
+                      <td style={{ ...styles.td, color: "#ffffff", fontWeight: 600 }}>
+                        {m.reason}
+                      </td>
+                      <td style={styles.td}>{m.created_by}</td>
+                      <td style={{ ...styles.td, textAlign: "right", fontWeight: 800, color: isIn ? "#34d399" : "#f87171" }}>
+                        {isIn ? "+" : "-"}{formatMoney(m.amount_cents)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {/* OPEN TILL MODAL */}
+      {showOpenModal && (
+        <div className="modal-overlay">
+          <div style={styles.modalBox}>
+            <div style={styles.modalHeader}>
+              <div style={{ fontWeight: 800, fontSize: 16 }}>Open Cash Register Shift</div>
+              <button style={styles.closeBtn} onClick={() => setShowOpenModal(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleOpenTill} style={styles.modalBody}>
+              <div>
+                <label style={styles.fieldLabel}>Opening Cash Float (KES)</label>
+                <input
+                  type="number"
+                  style={styles.inputLarge}
+                  value={floatStr}
+                  onChange={(e) => setFloatStr(e.target.value)}
+                  autoFocus
+                  required
+                />
+                <span style={styles.helpText}>Physical count of change bills in the drawer</span>
+              </div>
+
+              <div style={styles.modalFooter}>
+                <button
+                  type="button"
+                  style={styles.btnSecondary}
+                  onClick={() => setShowOpenModal(false)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" style={styles.btnPrimary}>
+                  Confirm &amp; Open Drawer
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* CASH MOVEMENT MODAL */}
+      {showMovementModal && (
+        <div className="modal-overlay">
+          <div style={styles.modalBox}>
+            <div style={styles.modalHeader}>
+              <div style={{ fontWeight: 800, fontSize: 16 }}>
+                Record {movementType.replace("_", " ")}
+              </div>
+              <button style={styles.closeBtn} onClick={() => setShowMovementModal(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleCashMovementSubmit} style={styles.modalBody}>
+              <div>
+                <label style={styles.fieldLabel}>Amount (KES)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  style={styles.inputLarge}
+                  placeholder="0.00"
+                  value={movementAmountStr}
+                  onChange={(e) => setMovementAmountStr(e.target.value)}
+                  autoFocus
+                  required
+                />
+              </div>
+
+              <div>
+                <label style={styles.fieldLabel}>Reason / Reference</label>
+                <input
+                  style={styles.input}
+                  placeholder="e.g. Bank delivery, Store cleaning supplies..."
+                  value={movementReason}
+                  onChange={(e) => setMovementReason(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div style={styles.modalFooter}>
+                <button
+                  type="button"
+                  style={styles.btnSecondary}
+                  onClick={() => setShowMovementModal(false)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" style={styles.btnPrimary}>
+                  Commit Drawer Movement
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* CLOSE TILL & COUNT CASH MODAL */}
+      {showCloseModal && activeSession && (
+        <div className="modal-overlay">
+          <div style={{ ...styles.modalBox, maxWidth: 520 }}>
+            <div style={styles.modalHeader}>
+              <div>
+                <div style={{ fontWeight: 800, fontSize: 16 }}>Close Till Shift &amp; Reconcile</div>
+                <div style={{ fontSize: 11, color: "#a1a1aa" }}>Count actual physical cash in drawer</div>
+              </div>
+              <button style={styles.closeBtn} onClick={() => setShowCloseModal(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleCloseTill} style={styles.modalBody}>
+              <div style={styles.reconcileBox}>
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span style={{ color: "#a1a1aa" }}>Expected Drawer Cash:</span>
+                  <strong style={{ color: "#ffffff", fontFamily: "'JetBrains Mono', monospace" }}>
+                    {formatMoney(expectedCents)}
+                  </strong>
+                </div>
+
+                <div style={{ marginTop: 12 }}>
+                  <label style={styles.fieldLabel}>Counted Physical Cash (KES)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    style={styles.inputLarge}
+                    value={countedCashStr}
+                    onChange={(e) => setCountedCashStr(e.target.value)}
+                    required
+                  />
+                </div>
+
+                {countedCashStr && (
+                  <div
+                    style={{
+                      ...styles.varianceBar,
+                      backgroundColor: varianceCents === 0 ? "rgba(16, 185, 129, 0.15)" : varianceCents > 0 ? "rgba(59, 130, 246, 0.15)" : "rgba(220, 38, 38, 0.15)",
+                      color: varianceCents === 0 ? "#34d399" : varianceCents > 0 ? "#60a5fa" : "#f87171",
+                    }}
+                  >
+                    <span>{varianceCents === 0 ? "Balanced (No Variance):" : varianceCents > 0 ? "Drawer Overage (+):" : "Drawer Shortage (-):"}</span>
+                    <strong>{formatMoney(Math.abs(varianceCents))}</strong>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label style={styles.fieldLabel}>Supervisor Closing Notes</label>
+                <input
+                  style={styles.input}
+                  placeholder="e.g. End of shift balance verified"
+                  value={closeNotes}
+                  onChange={(e) => setCloseNotes(e.target.value)}
+                />
+              </div>
+
+              <div style={styles.modalFooter}>
+                <button
+                  type="button"
+                  style={styles.btnSecondary}
+                  onClick={() => setShowCloseModal(false)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" style={styles.btnPrimary}>
+                  Finalize &amp; Close Shift
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const styles: Record<string, React.CSSProperties> = {
+  container: {
+    padding: "24px 32px",
+    display: "flex",
+    flexDirection: "column",
+    gap: 20,
+  },
+  topHeader: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  pageTitle: {
+    fontSize: 22,
+    fontWeight: 900,
+    color: "#ffffff",
+  },
+  pageSubtitle: {
+    fontSize: 13,
+    color: "#a1a1aa",
+    marginTop: 2,
+  },
+  headerActions: {
+    display: "flex",
+    gap: 10,
+  },
+  btnPrimary: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#dc2626",
+    color: "#fff",
+    padding: "10px 18px",
+    borderRadius: 8,
+    fontSize: 13,
+    fontWeight: 700,
+    boxShadow: "0 4px 14px rgba(220, 38, 38, 0.4)",
+  },
+  btnCloseTill: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#18181b",
+    border: "1px solid #dc2626",
+    color: "#ef4444",
+    padding: "10px 16px",
+    borderRadius: 8,
+    fontSize: 13,
+    fontWeight: 700,
+  },
+  btnSecondary: {
+    backgroundColor: "#1f1f23",
+    color: "#d4d4d8",
+    padding: "9px 16px",
+    borderRadius: 8,
+    fontSize: 13,
+  },
+  closedBanner: {
+    backgroundColor: "#121215",
+    border: "1px solid rgba(245, 158, 11, 0.35)",
+    borderRadius: 12,
+    padding: "20px 24px",
+    display: "flex",
+    alignItems: "center",
+    gap: 18,
+  },
+  kpiGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(4, 1fr)",
+    gap: 16,
+  },
+  kpiCard: {
+    backgroundColor: "#121215",
+    border: "1px solid #27272a",
+    borderRadius: 12,
+    padding: "18px 20px",
+    display: "flex",
+    flexDirection: "column",
+    gap: 4,
+  },
+  kpiLabel: {
+    fontSize: 11,
+    fontWeight: 800,
+    color: "#71717a",
+    letterSpacing: "0.06em",
+  },
+  kpiValue: {
+    fontSize: 22,
+    fontWeight: 900,
+    color: "#ffffff",
+    fontFamily: "'JetBrains Mono', monospace",
+  },
+  kpiValueHighlight: {
+    fontSize: 24,
+    fontWeight: 900,
+    color: "#dc2626",
+    fontFamily: "'JetBrains Mono', monospace",
+  },
+  kpiSub: {
+    fontSize: 11.5,
+    color: "#a1a1aa",
+  },
+  quickBar: {
+    backgroundColor: "#141417",
+    border: "1px solid #27272a",
+    borderRadius: 10,
+    padding: "12px 18px",
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  actionPillIn: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "rgba(16, 185, 129, 0.12)",
+    border: "1px solid rgba(16, 185, 129, 0.3)",
+    color: "#34d399",
+    padding: "6px 12px",
+    borderRadius: 6,
+    fontSize: 12,
+    fontWeight: 700,
+  },
+  actionPillOut: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "rgba(245, 158, 11, 0.12)",
+    border: "1px solid rgba(245, 158, 11, 0.3)",
+    color: "#fbbf24",
+    padding: "6px 12px",
+    borderRadius: 6,
+    fontSize: 12,
+    fontWeight: 700,
+  },
+  actionPillDrop: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "rgba(220, 38, 38, 0.15)",
+    border: "1px solid rgba(220, 38, 38, 0.35)",
+    color: "#ef4444",
+    padding: "6px 12px",
+    borderRadius: 6,
+    fontSize: 12,
+    fontWeight: 700,
+  },
+  tableCard: {
+    backgroundColor: "#121215",
+    border: "1px solid #27272a",
+    borderRadius: 12,
+    overflow: "hidden",
+  },
+  tableCardHeader: {
+    padding: "16px 20px",
+    backgroundColor: "#16161a",
+    borderBottom: "1px solid #27272a",
+  },
+  table: {
+    width: "100%",
+    borderCollapse: "collapse",
+    fontSize: 13,
+  },
+  tableHeadRow: {
+    backgroundColor: "#18181c",
+    borderBottom: "1px solid #27272a",
+  },
+  th: {
+    textAlign: "left",
+    padding: "12px 16px",
+    color: "#a1a1aa",
+    fontSize: 11.5,
+    fontWeight: 700,
+  },
+  tableRow: {
+    borderBottom: "1px solid #1f1f24",
+  },
+  td: {
+    padding: "12px 16px",
+    color: "#d4d4d8",
+  },
+  moveTypeBadge: {
+    display: "inline-block",
+    padding: "3px 8px",
+    borderRadius: 4,
+    fontSize: 10.5,
+    fontWeight: 800,
+  },
+  modalBox: {
+    backgroundColor: "#0d0d10",
+    border: "1px solid #27272a",
+    borderRadius: 16,
+    width: "100%",
+    maxWidth: 440,
+    overflow: "hidden",
+  },
+  modalHeader: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: "16px 20px",
+    backgroundColor: "#141417",
+    borderBottom: "1px solid #27272a",
+  },
+  closeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 6,
+    backgroundColor: "#1f1f23",
+    color: "#a1a1aa",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  modalBody: {
+    padding: 20,
+    display: "flex",
+    flexDirection: "column",
+    gap: 14,
+  },
+  fieldLabel: {
+    display: "block",
+    fontSize: 11.5,
+    fontWeight: 700,
+    color: "#a1a1aa",
+    marginBottom: 6,
+  },
+  inputLarge: {
+    backgroundColor: "#141417",
+    border: "1px solid #dc2626",
+    borderRadius: 8,
+    padding: "12px 14px",
+    color: "#ffffff",
+    fontSize: 18,
+    fontWeight: 800,
+    fontFamily: "'JetBrains Mono', monospace",
+    outline: "none",
+    width: "100%",
+    boxSizing: "border-box",
+  },
+  input: {
+    backgroundColor: "#141417",
+    border: "1px solid #27272a",
+    borderRadius: 8,
+    padding: "10px 12px",
+    color: "#ffffff",
+    fontSize: 13,
+    outline: "none",
+    width: "100%",
+    boxSizing: "border-box",
+  },
+  helpText: {
+    fontSize: 11,
+    color: "#71717a",
+    marginTop: 4,
+    display: "block",
+  },
+  reconcileBox: {
+    backgroundColor: "#141417",
+    padding: 14,
+    borderRadius: 10,
+    border: "1px solid #27272a",
+  },
+  varianceBar: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: "10px 12px",
+    borderRadius: 6,
+    marginTop: 10,
+    fontSize: 13,
+  },
+  modalFooter: {
+    display: "flex",
+    justifyContent: "flex-end",
+    gap: 10,
+    marginTop: 8,
+  },
+};

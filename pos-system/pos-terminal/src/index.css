@@ -1,42 +1,32 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap');
 
 :root {
-  --bg-app: #0b0f17;
-  --bg-sidebar: #0e1420;
-  --bg-card: #141c2c;
-  --bg-card-hover: #1b263b;
-  --bg-input: #101726;
-  --border-color: #233148;
-  --border-light: #2d3e5b;
+  /* HAGON RED & BLACK CORE PALETTE */
+  --hagon-bg: #09090b;
+  --hagon-surface-0: #0d0d10;
+  --hagon-surface-1: #141417;
+  --hagon-surface-2: #1b1b1f;
+  --hagon-surface-3: #242429;
   
-  --text-main: #f1f5f9;
-  --text-muted: #94a3b8;
-  --text-sub: #64748b;
-  
-  --primary: #3b82f6;
-  --primary-hover: #2563eb;
-  --primary-light: rgba(59, 130, 246, 0.15);
-  
-  --success: #10b981;
-  --success-hover: #059669;
-  --success-light: rgba(16, 185, 129, 0.15);
-  
-  --warning: #f59e0b;
-  --warning-light: rgba(245, 158, 11, 0.15);
-  
-  --danger: #ef4444;
-  --danger-hover: #dc2626;
-  --danger-light: rgba(239, 68, 68, 0.15);
-  
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 20px;
-  
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.3), 0 2px 4px -2px rgba(0, 0, 0, 0.3);
-  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.4), 0 4px 6px -4px rgba(0, 0, 0, 0.4);
-  --shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5);
+  --hagon-border: #27272a;
+  --hagon-border-strong: #3f3f46;
+  --hagon-border-red: rgba(220, 38, 38, 0.35);
+
+  --hagon-red: #dc2626;
+  --hagon-red-hover: #ef4444;
+  --hagon-red-dark: #991b1b;
+  --hagon-red-glow: 0 4px 24px rgba(220, 38, 38, 0.35);
+  --hagon-red-subtle: rgba(220, 38, 38, 0.12);
+
+  --hagon-emerald: #10b981;
+  --hagon-emerald-glow: 0 4px 18px rgba(16, 185, 129, 0.25);
+  --hagon-amber: #f59e0b;
+  --hagon-rose: #f43f5e;
+
+  --hagon-text-pure: #ffffff;
+  --hagon-text-main: #f4f4f5;
+  --hagon-text-muted: #a1a1aa;
+  --hagon-text-dark: #71717a;
 
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
@@ -50,38 +40,38 @@
 
 body {
   font-family: var(--font-sans);
-  background-color: var(--bg-app);
-  color: var(--text-main);
+  background-color: var(--hagon-bg);
+  color: var(--hagon-text-main);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
+  user-select: none;
 }
 
-/* Custom Scrollbar */
+/* Custom Scrollbar - Industrial Black & Crimson */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
-  background: var(--bg-app);
+  background: var(--hagon-bg);
 }
 ::-webkit-scrollbar-thumb {
-  background: #2a374d;
-  border-radius: 4px;
+  background: #27272a;
+  border-radius: 2px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3b4e6d;
+  background: var(--hagon-red);
 }
 
 /* Typography Helpers */
 h1, h2, h3, h4, h5, h6 {
-  font-weight: 700;
-  color: var(--text-main);
-  letter-spacing: -0.02em;
+  font-weight: 800;
+  color: var(--hagon-text-pure);
+  letter-spacing: -0.025em;
 }
 
-/* Inputs, Selects, Buttons */
 input, select, textarea, button {
   font-family: inherit;
 }
@@ -90,29 +80,29 @@ button {
   cursor: pointer;
   border: none;
   outline: none;
-  transition: all 0.15s ease-in-out;
+  transition: all 0.12s ease-in-out;
 }
 
 button:active {
-  transform: translateY(1px);
+  transform: scale(0.985);
 }
 
 /* Modal Overlay */
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(4, 7, 13, 0.75);
-  backdrop-filter: blur(4px);
+  background: rgba(5, 5, 7, 0.85);
+  backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 9999;
   padding: 20px;
-  animation: fadeIn 0.15s ease-out;
+  animation: modalFadeIn 0.15s ease-out;
 }
 
-@keyframes fadeIn {
-  from { opacity: 0; transform: scale(0.98); }
+@keyframes modalFadeIn {
+  from { opacity: 0; transform: scale(0.97); }
   to { opacity: 1; transform: scale(1); }
 }
 
@@ -134,8 +124,8 @@ button:active {
 
   /* Thermal Receipt Mode */
   .receipt-thermal-container {
-    width: 78mm !important;
-    max-width: 78mm !important;
+    width: 76mm !important;
+    max-width: 76mm !important;
     margin: 0 auto !important;
     padding: 2mm 0 !important;
     font-family: 'JetBrains Mono', monospace !important;
