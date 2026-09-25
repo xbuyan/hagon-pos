@@ -1,0 +1,270 @@
+import React, { useState } from "react";
+import { RoleInfo, Store } from "@/types";
+import { X, UserPlus } from "lucide-react";
+
+interface Props {
+  roles: RoleInfo[];
+  stores: Store[];
+  onClose: () => void;
+  onSave: (data: {
+    name: string;
+    email: string;
+    password: string;
+    role_id: string;
+    store_id: string;
+  }) => Promise<void>;
+}
+
+export default function StaffModal({ roles, stores, onClose, onSave }: Props) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [roleId, setRoleId] = useState(roles[0]?.id || "role-cashier");
+  const [storeId, setStoreId] = useState(stores[0]?.id || "store-1");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    if (!name.trim()) {
+      setError("Staff name is required.");
+      return;
+    }
+    if (!email.trim()) {
+      setError("Staff email is required.");
+      return;
+    }
+    if (password.length < 6) {
+      setError("Password must be at least 6 characters.");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await onSave({
+        name: name.trim(),
+        email: email.trim(),
+        password,
+        role_id: roleId,
+        store_id: storeId,
+      });
+      onClose();
+    } catch (err: any) {
+      setError(err?.response?.data?.error || "Failed to create staff account.");
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="modal-overlay">
+      <div style={styles.modalBox}>
+        <div style={styles.header}>
+          <div style={styles.headerLeft}>
+            <UserPlus size={18} color="#3b82f6" />
+            <div>
+              <h2 style={styles.title}>New Staff Account</h2>
+              <div style={styles.subtitle}>Create a manager, cashier, or admin account</div>
+            </div>
+          </div>
+          <button style={styles.closeBtn} onClick={onClose} disabled={submitting}>
+            <X size={18} />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} style={styles.body}>
+          <div style={styles.field}>
+            <label style={styles.label}>Full Name</label>
+            <input
+              style={styles.input}
+              placeholder="e.g. John Doe"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
+          </div>
+
+          <div style={styles.field}>
+            <label style={styles.label}>Email Address</label>
+            <input
+              type="email"
+              style={styles.input}
+              placeholder="e.g. john@hagon.co.ke"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </div>
+
+          <div style={styles.field}>
+            <label style={styles.label}>Temporary Password</label>
+            <input
+              type="password"
+              style={styles.input}
+              placeholder="Minimum 6 characters"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          </div>
+
+          <div style={styles.grid2}>
+            <div style={styles.field}>
+              <label style={styles.label}>Assigned Role</label>
+              <select
+                style={styles.select}
+                value={roleId}
+                onChange={(e) => setRoleId(e.target.value)}
+              >
+                {roles.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name.toUpperCase()} {r.description ? `(${r.description})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div style={styles.field}>
+              <label style={styles.label}>Store Branch</label>
+              <select
+                style={styles.select}
+                value={storeId}
+                onChange={(e) => setStoreId(e.target.value)}
+              >
+                {stores.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} {s.location ? `(${s.location})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {error && <div style={styles.errorBox}>{error}</div>}
+
+          <div style={styles.footer}>
+            <button type="button" style={styles.cancelBtn} onClick={onClose} disabled={submitting}>
+              Cancel
+            </button>
+            <button type="submit" style={styles.submitBtn} disabled={submitting}>
+              {submitting ? "Creating..." : "Create Staff Account"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+const styles: Record<string, React.CSSProperties> = {
+  modalBox: {
+    backgroundColor: "#111827",
+    border: "1px solid #1f2937",
+    borderRadius: 16,
+    width: "100%",
+    maxWidth: 500,
+    boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.7)",
+    overflow: "hidden",
+  },
+  header: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: "16px 20px",
+    borderBottom: "1px solid #1f2937",
+    backgroundColor: "#151e2e",
+  },
+  headerLeft: {
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+  },
+  title: {
+    fontSize: 16,
+    fontWeight: 700,
+    color: "#f8fafc",
+  },
+  subtitle: {
+    fontSize: 12,
+    color: "#94a3b8",
+  },
+  closeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    background: "#1f2937",
+    color: "#9ca3af",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  body: {
+    padding: 20,
+    display: "flex",
+    flexDirection: "column",
+    gap: 14,
+  },
+  grid2: {
+    display: "grid",
+    gridTemplateColumns: "1fr 1fr",
+    gap: 12,
+  },
+  field: {
+    display: "flex",
+    flexDirection: "column",
+    gap: 4,
+  },
+  label: {
+    fontSize: 12,
+    fontWeight: 600,
+    color: "#cbd5e1",
+  },
+  input: {
+    backgroundColor: "#141c2c",
+    border: "1px solid #28374f",
+    borderRadius: 8,
+    padding: "9px 12px",
+    color: "#f8fafc",
+    fontSize: 13,
+    outline: "none",
+  },
+  select: {
+    backgroundColor: "#141c2c",
+    border: "1px solid #28374f",
+    borderRadius: 8,
+    padding: "9px 12px",
+    color: "#f8fafc",
+    fontSize: 13,
+    outline: "none",
+  },
+  errorBox: {
+    backgroundColor: "rgba(239, 68, 68, 0.15)",
+    border: "1px solid rgba(239, 68, 68, 0.3)",
+    color: "#f87171",
+    padding: "8px 12px",
+    borderRadius: 8,
+    fontSize: 12,
+  },
+  footer: {
+    display: "flex",
+    justifyContent: "flex-end",
+    gap: 10,
+    marginTop: 8,
+  },
+  cancelBtn: {
+    backgroundColor: "#1e293b",
+    color: "#cbd5e1",
+    padding: "10px 18px",
+    borderRadius: 8,
+    fontSize: 13,
+  },
+  submitBtn: {
+    backgroundColor: "#2563eb",
+    color: "#fff",
+    fontWeight: 600,
+    padding: "10px 20px",
+    borderRadius: 8,
+    fontSize: 13,
+  },
+};

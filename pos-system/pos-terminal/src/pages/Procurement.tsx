@@ -1,0 +1,759 @@
+import React, { useEffect, useState } from "react";
+import { LocalPurchaseOrder, Product, PurchaseRequisition, Supplier } from "@/types";
+import { DataService } from "@/api/dataService";
+import { formatMoney } from "@/hooks/money";
+import {
+  Truck,
+  Plus,
+  PackageCheck,
+  Building,
+  FileCheck,
+  CheckCircle2,
+  X,
+} from "lucide-react";
+
+export default function Procurement() {
+  const [lpos, setLpos] = useState<LocalPurchaseOrder[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
+  const [requisitions, setRequisitions] = useState<PurchaseRequisition[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [activeTab, setActiveTab] = useState<"lpo" | "suppliers" | "requisitions">("lpo");
+
+  // Modals
+  const [showSupplierModal, setShowSupplierModal] = useState(false);
+  const [showLpoModal, setShowLpoModal] = useState(false);
+
+  // Supplier form
+  const [supName, setSupName] = useState("");
+  const [supContact, setSupContact] = useState("");
+  const [supTerms, setSupTerms] = useState("Net 30");
+  const [supLeadTime, setSupLeadTime] = useState("3");
+
+  // LPO form
+  const [selectedSupplierId, setSelectedSupplierId] = useState("");
+  const [lpoItems, setLpoItems] = useState<{ product_id: string; quantity: number; cost: number }[]>([]);
+
+  useEffect(() => {
+    loadAll();
+  }, []);
+
+  async function loadAll() {
+    setLoading(true);
+    const [lList, sList, rList, pList] = await Promise.all([
+      DataService.getLPOs(),
+      DataService.getSuppliers(),
+      DataService.getRequisitions(),
+      DataService.getProducts(true),
+    ]);
+    setLpos(lList);
+    setSuppliers(sList);
+    setRequisitions(rList);
+    setProducts(pList);
+    if (sList.length > 0 && !selectedSupplierId) {
+      setSelectedSupplierId(sList[0].id);
+    }
+    setLoading(false);
+  }
+
+  const handleCreateSupplier = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supName.trim()) return;
+    await DataService.createSupplier({
+      name: supName.trim(),
+      contact: supContact.trim(),
+      payment_terms: supTerms,
+      lead_time_days: parseInt(supLeadTime || "1", 10),
+    });
+    setSupName("");
+    setSupContact("");
+    setShowSupplierModal(false);
+    loadAll();
+  };
+
+  const handleReceiveGoods = async (lpo: LocalPurchaseOrder) => {
+    if (!confirm(`Confirm receipt of all ordered items for ${lpo.lpo_number}? This will automatically replenish inventory stock.`)) {
+      return;
+    }
+    const items = lpo.items.map((i) => ({
+      product_id: i.product_id,
+      quantity: i.quantity_ordered,
+    }));
+    await DataService.receiveLPOGoods(lpo.id, items);
+    loadAll();
+  };
+
+  const handleAddLpoItem = () => {
+    if (products.length === 0) return;
+    const first = products[0];
+    setLpoItems([...lpoItems, { product_id: first.id, quantity: 10, cost: first.cost_cents }]);
+  };
+
+  const handleCreateLpoSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedSupplierId || lpoItems.length === 0) return;
+
+    const total = lpoItems.reduce((s, it) => s + it.quantity * it.cost, 0);
+    const payload = {
+      supplier_id: selectedSupplierId,
+      total_amount: total,
+      items: lpoItems.map((it) => {
+        const prod = products.find((p) => p.id === it.product_id);
+        return {
+          product_id: it.product_id,
+          product_name: prod ? prod.name : "Product",
+          quantity_ordered: it.quantity,
+          quantity_received: 0,
+          unit_cost: it.cost,
+          line_total: it.quantity * it.cost,
+        };
+      }),
+    };
+
+    await DataService.createLPO(payload);
+    setShowLpoModal(false);
+    setLpoItems([]);
+    loadAll();
+  };
+
+  return (
+    <div style={styles.container}>
+      {/* Top Header */}
+      <div style={styles.topHeader}>
+        <div>
+          <h1 style={styles.pageTitle}>Procurement &amp; Supplier Management</h1>
+          <div style={styles.pageSubtitle}>
+            Local Purchase Orders (LPO), supplier accounts, and inventory receiving
+          </div>
+        </div>
+
+        <div style={styles.headerActions}>
+          {activeTab === "suppliers" ? (
+            <button
+              style={styles.btnPrimary}
+              onClick={() => setShowSupplierModal(true)}
+            >
+              <Plus size={16} />
+              <span>Add Supplier</span>
+            </button>
+          ) : (
+            <button
+              style={styles.btnPrimary}
+              onClick={() => {
+                setLpoItems([]);
+                handleAddLpoItem();
+                setShowLpoModal(true);
+              }}
+            >
+              <Plus size={16} />
+              <span>Create LPO</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div style={styles.tabsRow}>
+        <button
+          style={{
+            ...styles.tabBtn,
+            ...(activeTab === "lpo" ? styles.tabBtnActive : {}),
+          }}
+          onClick={() => setActiveTab("lpo")}
+        >
+          <FileCheck size={16} />
+          <span>Local Purchase Orders ({lpos.length})</span>
+        </button>
+
+        <button
+          style={{
+            ...styles.tabBtn,
+            ...(activeTab === "suppliers" ? styles.tabBtnActive : {}),
+          }}
+          onClick={() => setActiveTab("suppliers")}
+        >
+          <Building size={16} />
+          <span>Suppliers Directory ({suppliers.length})</span>
+        </button>
+
+        <button
+          style={{
+            ...styles.tabBtn,
+            ...(activeTab === "requisitions" ? styles.tabBtnActive : {}),
+          }}
+          onClick={() => setActiveTab("requisitions")}
+        >
+          <Truck size={16} />
+          <span>Requisitions ({requisitions.length})</span>
+        </button>
+      </div>
+
+      {/* TAB 1: LPOs */}
+      {activeTab === "lpo" && (
+        <div style={styles.tableCard}>
+          {loading ? (
+            <div style={styles.loadingWrap}>Loading purchase orders...</div>
+          ) : lpos.length === 0 ? (
+            <div style={styles.emptyWrap}>No purchase orders created yet.</div>
+          ) : (
+            <table style={styles.table}>
+              <thead>
+                <tr style={styles.tableHeadRow}>
+                  <th style={styles.th}>LPO Number</th>
+                  <th style={styles.th}>Supplier</th>
+                  <th style={styles.th}>Created Date</th>
+                  <th style={{ ...styles.th, textAlign: "right" }}>Total Amount</th>
+                  <th style={{ ...styles.th, textAlign: "center" }}>Status</th>
+                  <th style={{ ...styles.th, textAlign: "right" }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lpos.map((lpo) => {
+                  const isReceived = lpo.status === "received";
+                  return (
+                    <tr key={lpo.id} style={styles.tableRow}>
+                      <td style={styles.td}>
+                        <div style={styles.lpoNumber}>{lpo.lpo_number}</div>
+                        <div style={{ fontSize: 11, color: "#64748b" }}>
+                          {lpo.items?.length || 0} line items
+                        </div>
+                      </td>
+
+                      <td style={styles.td}>
+                        <div style={{ fontWeight: 600, color: "#f8fafc" }}>
+                          {lpo.supplier_name || "Supplier"}
+                        </div>
+                      </td>
+
+                      <td style={styles.td}>
+                        {new Date(lpo.created_at).toLocaleDateString()}
+                      </td>
+
+                      <td style={{ ...styles.td, textAlign: "right" }}>
+                        <span style={styles.amountText}>
+                          {formatMoney(lpo.total_amount)}
+                        </span>
+                      </td>
+
+                      <td style={{ ...styles.td, textAlign: "center" }}>
+                        <span
+                          style={{
+                            ...styles.statusBadge,
+                            ...(isReceived
+                              ? styles.statusReceived
+                              : styles.statusSent),
+                          }}
+                        >
+                          {lpo.status}
+                        </span>
+                      </td>
+
+                      <td style={{ ...styles.td, textAlign: "right" }}>
+                        {!isReceived && (
+                          <button
+                            style={styles.receiveBtn}
+                            onClick={() => handleReceiveGoods(lpo)}
+                            title="Receive goods into stock"
+                          >
+                            <PackageCheck size={14} />
+                            <span>Receive Goods</span>
+                          </button>
+                        )}
+                        {isReceived && (
+                          <span style={styles.receivedTag}>
+                            <CheckCircle2 size={13} color="#10b981" /> Stocked
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: SUPPLIERS */}
+      {activeTab === "suppliers" && (
+        <div style={styles.tableCard}>
+          {suppliers.length === 0 ? (
+            <div style={styles.emptyWrap}>No suppliers found.</div>
+          ) : (
+            <table style={styles.table}>
+              <thead>
+                <tr style={styles.tableHeadRow}>
+                  <th style={styles.th}>Supplier Company</th>
+                  <th style={styles.th}>Contact &amp; Email</th>
+                  <th style={styles.th}>Payment Terms</th>
+                  <th style={{ ...styles.th, textAlign: "center" }}>Lead Time</th>
+                </tr>
+              </thead>
+              <tbody>
+                {suppliers.map((s) => (
+                  <tr key={s.id} style={styles.tableRow}>
+                    <td style={styles.td}>
+                      <span style={{ fontWeight: 600, color: "#f8fafc" }}>{s.name}</span>
+                    </td>
+                    <td style={styles.td}>{s.contact}</td>
+                    <td style={styles.td}>
+                      <span style={styles.termBadge}>{s.payment_terms}</span>
+                    </td>
+                    <td style={{ ...styles.td, textAlign: "center" }}>
+                      {s.lead_time_days} days
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: REQUISITIONS */}
+      {activeTab === "requisitions" && (
+        <div style={styles.tableCard}>
+          <table style={styles.table}>
+            <thead>
+              <tr style={styles.tableHeadRow}>
+                <th style={styles.th}>Requisition ID</th>
+                <th style={styles.th}>Requested By</th>
+                <th style={styles.th}>Store Branch</th>
+                <th style={styles.th}>Notes</th>
+                <th style={{ ...styles.th, textAlign: "center" }}>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {requisitions.map((r) => (
+                <tr key={r.id} style={styles.tableRow}>
+                  <td style={styles.td}>
+                    <span style={styles.lpoNumber}>{r.id}</span>
+                  </td>
+                  <td style={styles.td}>{r.requested_by_name || "Manager"}</td>
+                  <td style={styles.td}>{r.store_name || "Main Store"}</td>
+                  <td style={styles.td}>{r.notes || "Stock replenishment"}</td>
+                  <td style={{ ...styles.td, textAlign: "center" }}>
+                    <span style={styles.statusReceived}>{r.status}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Supplier Modal */}
+      {showSupplierModal && (
+        <div className="modal-overlay">
+          <div style={styles.modalBox}>
+            <div style={styles.modalHeader}>
+              <div style={{ fontWeight: 700, fontSize: 16 }}>New Supplier Account</div>
+              <button style={styles.closeBtn} onClick={() => setShowSupplierModal(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleCreateSupplier} style={styles.modalBody}>
+              <div>
+                <label style={styles.fieldLabel}>Supplier Name *</label>
+                <input
+                  style={styles.input}
+                  placeholder="e.g. Brookside Dairies Ltd"
+                  value={supName}
+                  onChange={(e) => setSupName(e.target.value)}
+                  required
+                />
+              </div>
+              <div>
+                <label style={styles.fieldLabel}>Contact (Phone / Email)</label>
+                <input
+                  style={styles.input}
+                  placeholder="orders@supplier.co.ke"
+                  value={supContact}
+                  onChange={(e) => setSupContact(e.target.value)}
+                />
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <div>
+                  <label style={styles.fieldLabel}>Payment Terms</label>
+                  <select
+                    style={styles.select}
+                    value={supTerms}
+                    onChange={(e) => setSupTerms(e.target.value)}
+                  >
+                    <option value="Net 30">Net 30 Days</option>
+                    <option value="Net 15">Net 15 Days</option>
+                    <option value="Cash on Delivery">Cash on Delivery</option>
+                    <option value="Prepaid">Prepaid</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={styles.fieldLabel}>Lead Time (Days)</label>
+                  <input
+                    type="number"
+                    style={styles.input}
+                    value={supLeadTime}
+                    onChange={(e) => setSupLeadTime(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
+                <button
+                  type="button"
+                  style={styles.btnSecondary}
+                  onClick={() => setShowSupplierModal(false)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" style={styles.btnPrimary}>
+                  Save Supplier
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* LPO Modal */}
+      {showLpoModal && (
+        <div className="modal-overlay">
+          <div style={{ ...styles.modalBox, maxWidth: 560 }}>
+            <div style={styles.modalHeader}>
+              <div style={{ fontWeight: 700, fontSize: 16 }}>Create Local Purchase Order (LPO)</div>
+              <button style={styles.closeBtn} onClick={() => setShowLpoModal(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleCreateLpoSubmit} style={styles.modalBody}>
+              <div>
+                <label style={styles.fieldLabel}>Select Supplier</label>
+                <select
+                  style={styles.select}
+                  value={selectedSupplierId}
+                  onChange={(e) => setSelectedSupplierId(e.target.value)}
+                >
+                  {suppliers.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.payment_terms})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
+                  <label style={styles.fieldLabel}>Purchase Items</label>
+                  <button
+                    type="button"
+                    style={{ background: "transparent", color: "#3b82f6", fontSize: 12, fontWeight: 600 }}
+                    onClick={handleAddLpoItem}
+                  >
+                    + Add Item
+                  </button>
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 220, overflowY: "auto" }}>
+                  {lpoItems.map((item, idx) => (
+                    <div key={idx} style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr auto", gap: 8, alignItems: "center" }}>
+                      <select
+                        style={styles.select}
+                        value={item.product_id}
+                        onChange={(e) => {
+                          const prod = products.find((p) => p.id === e.target.value);
+                          const updated = [...lpoItems];
+                          updated[idx] = {
+                            ...updated[idx],
+                            product_id: e.target.value,
+                            cost: prod ? prod.cost_cents : updated[idx].cost,
+                          };
+                          setLpoItems(updated);
+                        }}
+                      >
+                        {products.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+
+                      <input
+                        type="number"
+                        min="1"
+                        style={styles.input}
+                        placeholder="Qty"
+                        value={item.quantity}
+                        onChange={(e) => {
+                          const updated = [...lpoItems];
+                          updated[idx].quantity = parseInt(e.target.value) || 1;
+                          setLpoItems(updated);
+                        }}
+                      />
+
+                      <input
+                        type="number"
+                        style={styles.input}
+                        placeholder="Cost"
+                        value={item.cost / 100}
+                        onChange={(e) => {
+                          const updated = [...lpoItems];
+                          updated[idx].cost = Math.round(parseFloat(e.target.value || "0") * 100);
+                          setLpoItems(updated);
+                        }}
+                      />
+
+                      <button
+                        type="button"
+                        style={{ background: "transparent", color: "#ef4444" }}
+                        onClick={() => setLpoItems(lpoItems.filter((_, i) => i !== idx))}
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
+                <button
+                  type="button"
+                  style={styles.btnSecondary}
+                  onClick={() => setShowLpoModal(false)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" style={styles.btnPrimary} disabled={lpoItems.length === 0}>
+                  Generate LPO
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const styles: Record<string, React.CSSProperties> = {
+  container: {
+    padding: "24px 32px",
+    display: "flex",
+    flexDirection: "column",
+    gap: 20,
+  },
+  topHeader: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  pageTitle: {
+    fontSize: 22,
+    fontWeight: 800,
+    color: "#f8fafc",
+  },
+  pageSubtitle: {
+    fontSize: 13,
+    color: "#94a3b8",
+    marginTop: 2,
+  },
+  headerActions: {
+    display: "flex",
+    gap: 10,
+  },
+  btnPrimary: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#2563eb",
+    color: "#fff",
+    padding: "9px 16px",
+    borderRadius: 8,
+    fontSize: 13,
+    fontWeight: 600,
+  },
+  btnSecondary: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#161f30",
+    border: "1px solid #28374f",
+    color: "#e2e8f0",
+    padding: "8px 14px",
+    borderRadius: 8,
+    fontSize: 13,
+  },
+  tabsRow: {
+    display: "flex",
+    gap: 8,
+    borderBottom: "1px solid #1e293b",
+    paddingBottom: 8,
+  },
+  tabBtn: {
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+    padding: "8px 14px",
+    borderRadius: 8,
+    background: "transparent",
+    color: "#94a3b8",
+    fontSize: 13,
+    fontWeight: 500,
+  },
+  tabBtnActive: {
+    backgroundColor: "#162238",
+    color: "#60a5fa",
+    fontWeight: 600,
+  },
+  tableCard: {
+    backgroundColor: "#141c2c",
+    border: "1px solid #1e293b",
+    borderRadius: 12,
+    overflow: "hidden",
+  },
+  table: {
+    width: "100%",
+    borderCollapse: "collapse",
+    fontSize: 13,
+  },
+  tableHeadRow: {
+    backgroundColor: "#162032",
+    borderBottom: "1px solid #1e293b",
+  },
+  th: {
+    textAlign: "left",
+    padding: "12px 16px",
+    color: "#94a3b8",
+    fontSize: 12,
+    fontWeight: 700,
+  },
+  tableRow: {
+    borderBottom: "1px solid #192336",
+  },
+  td: {
+    padding: "12px 16px",
+    color: "#cbd5e1",
+  },
+  lpoNumber: {
+    fontFamily: "'JetBrains Mono', monospace",
+    fontWeight: 700,
+    color: "#f8fafc",
+  },
+  amountText: {
+    fontFamily: "'JetBrains Mono', monospace",
+    fontWeight: 700,
+    color: "#34d399",
+  },
+  statusBadge: {
+    display: "inline-block",
+    padding: "3px 8px",
+    borderRadius: 6,
+    fontSize: 11,
+    fontWeight: 700,
+    textTransform: "uppercase",
+  },
+  statusReceived: {
+    backgroundColor: "rgba(16, 185, 129, 0.15)",
+    color: "#34d399",
+  },
+  statusSent: {
+    backgroundColor: "rgba(59, 130, 246, 0.15)",
+    color: "#60a5fa",
+  },
+  receiveBtn: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#10b981",
+    color: "#fff",
+    padding: "6px 10px",
+    borderRadius: 6,
+    fontSize: 12,
+    fontWeight: 600,
+  },
+  receivedTag: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 4,
+    color: "#34d399",
+    fontSize: 12,
+    fontWeight: 600,
+  },
+  termBadge: {
+    backgroundColor: "#162032",
+    border: "1px solid #28374f",
+    padding: "2px 8px",
+    borderRadius: 4,
+    fontSize: 11,
+    color: "#94a3b8",
+  },
+  modalBox: {
+    backgroundColor: "#111827",
+    border: "1px solid #1f2937",
+    borderRadius: 16,
+    width: "100%",
+    maxWidth: 480,
+    overflow: "hidden",
+  },
+  modalHeader: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: "16px 20px",
+    borderBottom: "1px solid #1f2937",
+    backgroundColor: "#151e2e",
+  },
+  closeBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 6,
+    background: "#1f2937",
+    color: "#9ca3af",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  modalBody: {
+    padding: 20,
+    display: "flex",
+    flexDirection: "column",
+    gap: 12,
+  },
+  fieldLabel: {
+    display: "block",
+    fontSize: 12,
+    fontWeight: 600,
+    color: "#cbd5e1",
+    marginBottom: 4,
+  },
+  input: {
+    backgroundColor: "#141c2c",
+    border: "1px solid #28374f",
+    borderRadius: 8,
+    padding: "8px 12px",
+    color: "#f8fafc",
+    fontSize: 13,
+    outline: "none",
+    width: "100%",
+    boxSizing: "border-box",
+  },
+  select: {
+    backgroundColor: "#141c2c",
+    border: "1px solid #28374f",
+    borderRadius: 8,
+    padding: "8px 12px",
+    color: "#f8fafc",
+    fontSize: 13,
+    outline: "none",
+    width: "100%",
+  },
+  loadingWrap: {
+    padding: 40,
+    textAlign: "center",
+    color: "#94a3b8",
+  },
+  emptyWrap: {
+    padding: 40,
+    textAlign: "center",
+    color: "#64748b",
+  },
+};

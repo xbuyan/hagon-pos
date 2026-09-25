@@ -1,122 +1,770 @@
-import { useEffect, useState } from "react";
-import { api } from "@/api/client";
-import { Product } from "@/types";
+import React, { useEffect, useState, useRef } from "react";
+import { Product, Category, Sale, PaymentMethod } from "@/types";
+import { DataService } from "@/api/dataService";
 import { useCartStore } from "@/store/cartStore";
-import { useAuthStore } from "@/store/authStore";
-import ProductGrid from "@/components/ProductGrid";
-import Cart from "@/components/Cart";
+import { formatMoney } from "@/hooks/money";
 import CheckoutModal from "@/components/CheckoutModal";
-import styles from "../styles/pos.module.css";
+import ReceiptModal from "@/components/ReceiptModal";
+import {
+  Search,
+  Barcode,
+  Plus,
+  Minus,
+  Trash2,
+  PauseCircle,
+  PlayCircle,
+  Package,
+} from "lucide-react";
 
 export default function POS() {
   const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [selectedCatId, setSelectedCatId] = useState<string>("all");
   const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
+
   const [showCheckout, setShowCheckout] = useState(false);
-  const [lastReceipt, setLastReceipt] = useState<string | null>(null);
-  const lines = useCartStore((s) => s.lines);
-  const addProduct = useCartStore((s) => s.addProduct);
-  const clearCart = useCartStore((s) => s.clear);
-  const subtotal = useCartStore((s) => s.subtotalCents());
-  const user = useAuthStore((s) => s.user);
-  const logout = useAuthStore((s) => s.logout);
+  const [completedSale, setCompletedSale] = useState<Sale | null>(null);
+
+  const barcodeInputRef = useRef<HTMLInputElement>(null);
+
+  // Cart store
+  const {
+    lines,
+    customerName,
+    customerPhone,
+    heldCarts,
+    addProduct,
+    incrementLine,
+    removeLine,
+    clear,
+    holdCart,
+    recallCart,
+    subtotalCents,
+    taxCents,
+    totalCents,
+  } = useCartStore();
 
   useEffect(() => {
-    loadProducts();
+    loadData();
   }, []);
 
-  async function loadProducts() {
-    const res = await api.get<Product[]>("/products");
-    setProducts(res.data);
+  async function loadData() {
+    setLoading(true);
+    const [pList, cList] = await Promise.all([
+      DataService.getProducts(false), // only active
+      DataService.getCategories(),
+    ]);
+    setProducts(pList);
+    setCategories(cList);
+    setLoading(false);
   }
 
-  async function handleConfirm(
-    paymentMethod: string,
-    amountTenderedCents?: number
-  ) {
-    const total = subtotal;
+  // Handle barcode / fast search enter
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter" && search.trim()) {
+      const query = search.trim().toLowerCase();
+      // Match barcode exactly or SKU
+      const matched = products.find(
+        (p) =>
+          (p.barcode && p.barcode.toLowerCase() === query) ||
+          p.sku.toLowerCase() === query ||
+          p.name.toLowerCase() === query
+      );
+      if (matched && matched.stock_qty > 0) {
+        addProduct(matched);
+        setSearch("");
+      }
+    }
+  };
 
-    const res = await api.post("/sales", {
+  const handleCheckoutConfirm = async (payload: {
+    paymentMethod: PaymentMethod;
+    amountTenderedCents?: number;
+    reference?: string;
+    discountCents?: number;
+    customerName?: string;
+    customerPhone?: string;
+    notes?: string;
+  }) => {
+    const saleData = {
       items: lines.map((l) => ({
         product_id: l.product.id,
         quantity: l.quantity,
       })),
-
       payments: [
         {
-          method: paymentMethod,
-          amount_cents:
-            paymentMethod === "cash" ? amountTenderedCents ?? 0 : total,
-          reference: "",
+          method: payload.paymentMethod,
+          amount_cents: totalCents() - (payload.discountCents || 0),
+          reference: payload.reference,
         },
       ],
+      amount_tendered_cents: payload.amountTenderedCents,
+      discount_cents: payload.discountCents || 0,
+      customer_name: payload.customerName || customerName,
+      customer_phone: payload.customerPhone || customerPhone,
+      notes: payload.notes,
+    };
 
-      amount_tendered_cents:
-        paymentMethod === "cash" ? amountTenderedCents : undefined,
-
-      discount_cents: 0,
-      tax_cents: 0,
-    });
-
-    setLastReceipt(res.data.receipt_no);
+    const created = await DataService.createSale(saleData);
+    setCompletedSale(created);
     setShowCheckout(false);
-    clearCart();
-    loadProducts();
-  }
+    clear();
+    // Refresh products to show updated stock immediately
+    loadData();
+  };
 
-  const filtered = products.filter((p) =>
-    p.name.toLowerCase().includes(search.toLowerCase())
-  );
+  const filteredProducts = products.filter((p) => {
+    const matchCat = selectedCatId === "all" || p.category_id === selectedCatId;
+    const query = search.toLowerCase();
+    const matchSearch =
+      !search ||
+      p.name.toLowerCase().includes(query) ||
+      p.sku.toLowerCase().includes(query) ||
+      (p.barcode && p.barcode.includes(query));
+    return matchCat && matchSearch;
+  });
 
   return (
-    <div className={styles.page}>
-      <header className={styles.header}>
-        <div>
-          <h1 className={styles.brand}>POS Terminal</h1>
-          <span className={styles.userTag}>
-            {user?.name} · {user?.role}
-          </span>
+    <div style={styles.posContainer}>
+      {/* LEFT: Catalog and Product Selection */}
+      <div style={styles.catalogSection}>
+        {/* Search & Barcode bar */}
+        <div style={styles.searchBarRow}>
+          <div style={styles.searchInputWrap}>
+            <Search size={18} color="#94a3b8" style={{ marginLeft: 12 }} />
+            <input
+              ref={barcodeInputRef}
+              style={styles.searchInput}
+              placeholder="Search by product name, SKU, or scan barcode (Enter to add)..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={handleSearchKeyDown}
+              autoFocus
+            />
+            <div style={styles.barcodeIndicator} title="Barcode Scanner Ready">
+              <Barcode size={18} color="#60a5fa" />
+              <span>SCAN</span>
+            </div>
+          </div>
         </div>
-        <div className={styles.headerActions}>
-          <input
-            className={styles.search}
-            placeholder="Search products..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <button className={styles.logoutBtn} onClick={logout}>
-            Log out
-          </button>
-        </div>
-      </header>
 
-      {lastReceipt && (
-        <div className={styles.toast}>
-          Sale complete — receipt {lastReceipt} sent to printer.
+        {/* Category Pills */}
+        <div style={styles.categoryPills}>
           <button
-            className={styles.toastClose}
-            onClick={() => setLastReceipt(null)}
+            style={{
+              ...styles.catPill,
+              ...(selectedCatId === "all" ? styles.catPillActive : {}),
+            }}
+            onClick={() => setSelectedCatId("all")}
           >
-            ×
+            All Items ({products.length})
           </button>
+          {categories.map((c) => {
+            const count = products.filter((p) => p.category_id === c.id).length;
+            return (
+              <button
+                key={c.id}
+                style={{
+                  ...styles.catPill,
+                  ...(selectedCatId === c.id ? styles.catPillActive : {}),
+                }}
+                onClick={() => setSelectedCatId(c.id)}
+              >
+                {c.name} ({count})
+              </button>
+            );
+          })}
         </div>
-      )}
 
-      <div className={styles.body}>
-        <div className={styles.gridWrap}>
-          <ProductGrid products={filtered} onSelect={addProduct} />
-        </div>
-        <div className={styles.cartWrap}>
-          <Cart lines={lines} onCheckout={() => setShowCheckout(true)} />
+        {/* Products Grid */}
+        <div style={styles.gridWrap}>
+          {loading ? (
+            <div style={styles.loadingBox}>Loading catalog...</div>
+          ) : filteredProducts.length === 0 ? (
+            <div style={styles.emptyGrid}>
+              <Package size={36} color="#64748b" />
+              <p>No products matched your search or category filter.</p>
+            </div>
+          ) : (
+            <div style={styles.productGrid}>
+              {filteredProducts.map((p) => {
+                const isOutOfStock = p.stock_qty <= 0;
+                const isLowStock = p.stock_qty > 0 && p.stock_qty <= p.reorder_level;
+
+                return (
+                  <button
+                    key={p.id}
+                    disabled={isOutOfStock}
+                    style={{
+                      ...styles.productCard,
+                      ...(isOutOfStock ? styles.productCardDisabled : {}),
+                    }}
+                    onClick={() => addProduct(p)}
+                  >
+                    <div style={styles.cardHeader}>
+                      <span style={styles.cardSku}>{p.sku}</span>
+                      {isOutOfStock ? (
+                        <span style={styles.outOfStockBadge}>Sold Out</span>
+                      ) : isLowStock ? (
+                        <span style={styles.lowStockBadge}>{p.stock_qty} left</span>
+                      ) : (
+                        <span style={styles.inStockBadge}>{p.stock_qty} in stock</span>
+                      )}
+                    </div>
+
+                    <div style={styles.cardName}>{p.name}</div>
+
+                    <div style={styles.cardFooter}>
+                      <span style={styles.cardPrice}>{formatMoney(p.price_cents)}</span>
+                      <span style={styles.cardUnit}>/{p.unit || "pcs"}</span>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 
+      {/* RIGHT: Till Register Cart */}
+      <div style={styles.cartSection}>
+        {/* Cart Header */}
+        <div style={styles.cartHeader}>
+          <div>
+            <div style={styles.cartTitle}>Current Register</div>
+            <div style={styles.cartSubtitle}>
+              {lines.reduce((s, l) => s + l.quantity, 0)} items in sale
+            </div>
+          </div>
+
+          <div style={styles.cartHeaderActions}>
+            {heldCarts.length > 0 && (
+              <div style={styles.heldIndicator} title="Carts on hold">
+                <PauseCircle size={14} color="#f59e0b" />
+                <span>{heldCarts.length} Held</span>
+              </div>
+            )}
+            <button
+              style={styles.cartIconBtn}
+              onClick={holdCart}
+              disabled={lines.length === 0}
+              title="Hold Cart"
+            >
+              <PauseCircle size={16} />
+            </button>
+            <button
+              style={styles.cartIconBtn}
+              onClick={clear}
+              disabled={lines.length === 0}
+              title="Clear Cart"
+            >
+              <Trash2 size={16} color="#ef4444" />
+            </button>
+          </div>
+        </div>
+
+        {/* Held Carts Bar (if any held) */}
+        {heldCarts.length > 0 && (
+          <div style={styles.heldBar}>
+            <span style={{ fontSize: 11, color: "#f59e0b", fontWeight: 600 }}>HELD:</span>
+            {heldCarts.map((h) => (
+              <button
+                key={h.id}
+                style={styles.recallBtn}
+                onClick={() => recallCart(h.id)}
+              >
+                <PlayCircle size={12} />
+                <span>{h.customerName} ({h.heldAt})</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Cart Line Items */}
+        <div style={styles.linesList}>
+          {lines.length === 0 ? (
+            <div style={styles.emptyCart}>
+              <div style={styles.emptyCartIcon}>
+                <Barcode size={32} color="#475569" />
+              </div>
+              <div style={{ fontWeight: 600, color: "#94a3b8" }}>Register is Empty</div>
+              <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
+                Tap products on the left or scan barcodes to begin sale
+              </div>
+            </div>
+          ) : (
+            lines.map((line) => (
+              <div key={line.product.id} style={styles.lineItem}>
+                <div style={styles.lineInfo}>
+                  <div style={styles.lineName}>{line.product.name}</div>
+                  <div style={styles.lineUnitPrice}>
+                    {formatMoney(line.product.price_cents)} /{line.product.unit || "pcs"}
+                  </div>
+                </div>
+
+                {/* Stepper */}
+                <div style={styles.stepper}>
+                  <button
+                    style={styles.stepBtn}
+                    onClick={() => incrementLine(line.product.id, -1)}
+                  >
+                    <Minus size={13} />
+                  </button>
+                  <span style={styles.stepQty}>{line.quantity}</span>
+                  <button
+                    style={styles.stepBtn}
+                    onClick={() => incrementLine(line.product.id, 1)}
+                    disabled={line.quantity >= line.product.stock_qty}
+                  >
+                    <Plus size={13} />
+                  </button>
+                </div>
+
+                <div style={styles.lineTotal}>
+                  {formatMoney(line.product.price_cents * line.quantity)}
+                </div>
+
+                <button
+                  style={styles.lineRemoveBtn}
+                  onClick={() => removeLine(line.product.id)}
+                  title="Remove item"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Cart Footer */}
+        <div style={styles.cartFooter}>
+          <div style={styles.subtotalRow}>
+            <span>Subtotal</span>
+            <span>{formatMoney(subtotalCents())}</span>
+          </div>
+          <div style={styles.taxRow}>
+            <span>VAT Included (16%)</span>
+            <span>{formatMoney(taxCents())}</span>
+          </div>
+
+          <div style={styles.totalRow}>
+            <span style={{ fontSize: 15 }}>Grand Total</span>
+            <span style={styles.grandTotalText}>{formatMoney(totalCents())}</span>
+          </div>
+
+          <button
+            style={{
+              ...styles.chargeBtn,
+              ...(lines.length === 0 ? styles.chargeBtnDisabled : {}),
+            }}
+            disabled={lines.length === 0}
+            onClick={() => setShowCheckout(true)}
+          >
+            <span>CHARGE {formatMoney(totalCents())}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Checkout Modal */}
       {showCheckout && (
         <CheckoutModal
-          totalCents={subtotal}
+          totalCents={totalCents()}
+          initialCustomerName={customerName}
+          initialCustomerPhone={customerPhone}
           onClose={() => setShowCheckout(false)}
-          onConfirm={handleConfirm}
+          onConfirm={handleCheckoutConfirm}
+        />
+      )}
+
+      {/* Receipt Modal */}
+      {completedSale && (
+        <ReceiptModal
+          sale={completedSale}
+          onClose={() => setCompletedSale(null)}
+          onNewSale={() => {
+            setCompletedSale(null);
+            clear();
+          }}
         />
       )}
     </div>
   );
 }
+
+const styles: Record<string, React.CSSProperties> = {
+  posContainer: {
+    display: "flex",
+    height: "100%",
+    backgroundColor: "#0b0f17",
+  },
+  catalogSection: {
+    flex: 1,
+    display: "flex",
+    flexDirection: "column",
+    padding: "16px 20px",
+    overflowY: "auto",
+    borderRight: "1px solid #1e293b",
+  },
+  searchBarRow: {
+    marginBottom: 12,
+  },
+  searchInputWrap: {
+    display: "flex",
+    alignItems: "center",
+    backgroundColor: "#141c2c",
+    border: "1px solid #28374f",
+    borderRadius: 12,
+    overflow: "hidden",
+  },
+  searchInput: {
+    flex: 1,
+    backgroundColor: "transparent",
+    border: "none",
+    color: "#f8fafc",
+    padding: "12px 14px",
+    fontSize: 14,
+    outline: "none",
+  },
+  barcodeIndicator: {
+    display: "flex",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "rgba(59, 130, 246, 0.15)",
+    padding: "6px 12px",
+    marginRight: 8,
+    borderRadius: 8,
+    fontSize: 11,
+    fontWeight: 700,
+    color: "#60a5fa",
+    letterSpacing: "0.05em",
+  },
+  categoryPills: {
+    display: "flex",
+    gap: 8,
+    overflowX: "auto",
+    paddingBottom: 10,
+    marginBottom: 12,
+  },
+  catPill: {
+    backgroundColor: "#161f30",
+    border: "1px solid #233148",
+    color: "#94a3b8",
+    padding: "7px 14px",
+    borderRadius: 20,
+    fontSize: 12.5,
+    fontWeight: 500,
+    whiteSpace: "nowrap",
+    cursor: "pointer",
+  },
+  catPillActive: {
+    backgroundColor: "#2563eb",
+    borderColor: "#3b82f6",
+    color: "#ffffff",
+    fontWeight: 600,
+    boxShadow: "0 2px 8px rgba(37, 99, 235, 0.35)",
+  },
+  gridWrap: {
+    flex: 1,
+    overflowY: "auto",
+  },
+  productGrid: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))",
+    gap: 12,
+  },
+  productCard: {
+    backgroundColor: "#141c2c",
+    border: "1px solid #1e293b",
+    borderRadius: 12,
+    padding: "14px",
+    display: "flex",
+    flexDirection: "column",
+    justifyContent: "space-between",
+    textAlign: "left",
+    minHeight: 125,
+    cursor: "pointer",
+    transition: "all 0.15s ease",
+  },
+  productCardDisabled: {
+    opacity: 0.45,
+    cursor: "not-allowed",
+    backgroundColor: "#101622",
+  },
+  cardHeader: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 8,
+  },
+  cardSku: {
+    fontSize: 10,
+    fontFamily: "'JetBrains Mono', monospace",
+    color: "#64748b",
+    fontWeight: 600,
+  },
+  inStockBadge: {
+    fontSize: 10,
+    fontWeight: 600,
+    color: "#34d399",
+    background: "rgba(16, 185, 129, 0.15)",
+    padding: "2px 6px",
+    borderRadius: 6,
+  },
+  lowStockBadge: {
+    fontSize: 10,
+    fontWeight: 600,
+    color: "#fbbf24",
+    background: "rgba(245, 158, 11, 0.15)",
+    padding: "2px 6px",
+    borderRadius: 6,
+  },
+  outOfStockBadge: {
+    fontSize: 10,
+    fontWeight: 600,
+    color: "#f87171",
+    background: "rgba(239, 68, 68, 0.15)",
+    padding: "2px 6px",
+    borderRadius: 6,
+  },
+  cardName: {
+    fontSize: 13.5,
+    fontWeight: 600,
+    color: "#f1f5f9",
+    lineHeight: 1.3,
+    marginBottom: 10,
+  },
+  cardFooter: {
+    display: "flex",
+    alignItems: "baseline",
+    gap: 4,
+  },
+  cardPrice: {
+    fontSize: 15,
+    fontWeight: 700,
+    color: "#60a5fa",
+    fontFamily: "'JetBrains Mono', monospace",
+  },
+  cardUnit: {
+    fontSize: 11,
+    color: "#64748b",
+  },
+  cartSection: {
+    width: 360,
+    display: "flex",
+    flexDirection: "column",
+    backgroundColor: "#0e1420",
+    padding: "16px 18px",
+    flexShrink: 0,
+  },
+  cartHeader: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingBottom: 12,
+    borderBottom: "1px solid #1e293b",
+  },
+  cartTitle: {
+    fontSize: 16,
+    fontWeight: 700,
+    color: "#f8fafc",
+  },
+  cartSubtitle: {
+    fontSize: 11,
+    color: "#64748b",
+  },
+  cartHeaderActions: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+  },
+  heldIndicator: {
+    display: "flex",
+    alignItems: "center",
+    gap: 4,
+    fontSize: 11,
+    fontWeight: 600,
+    color: "#fbbf24",
+    background: "rgba(245, 158, 11, 0.15)",
+    padding: "4px 8px",
+    borderRadius: 6,
+  },
+  cartIconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 6,
+    background: "#161f30",
+    color: "#94a3b8",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  heldBar: {
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+    padding: "8px 0",
+    overflowX: "auto",
+    borderBottom: "1px solid #1e293b",
+  },
+  recallBtn: {
+    display: "flex",
+    alignItems: "center",
+    gap: 4,
+    background: "#1b273d",
+    color: "#93c5fd",
+    border: "1px solid #2d3e5b",
+    padding: "4px 8px",
+    borderRadius: 6,
+    fontSize: 11,
+    whiteSpace: "nowrap",
+  },
+  linesList: {
+    flex: 1,
+    overflowY: "auto",
+    padding: "12px 0",
+    display: "flex",
+    flexDirection: "column",
+    gap: 8,
+  },
+  emptyCart: {
+    height: "100%",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    textAlign: "center",
+    padding: 20,
+  },
+  emptyCartIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 14,
+    background: "#161f30",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 12,
+  },
+  lineItem: {
+    display: "flex",
+    alignItems: "center",
+    padding: "10px",
+    borderRadius: 8,
+    background: "#141c2c",
+    border: "1px solid #1e293b",
+    gap: 8,
+  },
+  lineInfo: {
+    flex: 1,
+  },
+  lineName: {
+    fontSize: 12.5,
+    fontWeight: 600,
+    color: "#f1f5f9",
+  },
+  lineUnitPrice: {
+    fontSize: 11,
+    color: "#64748b",
+  },
+  stepper: {
+    display: "flex",
+    alignItems: "center",
+    backgroundColor: "#0b0f17",
+    borderRadius: 6,
+    border: "1px solid #233148",
+  },
+  stepBtn: {
+    width: 24,
+    height: 24,
+    background: "transparent",
+    color: "#94a3b8",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stepQty: {
+    width: 24,
+    textAlign: "center",
+    fontSize: 12,
+    fontWeight: 700,
+    color: "#fff",
+  },
+  lineTotal: {
+    fontSize: 13,
+    fontWeight: 700,
+    color: "#60a5fa",
+    fontFamily: "'JetBrains Mono', monospace",
+    minWidth: 60,
+    textAlign: "right",
+  },
+  lineRemoveBtn: {
+    background: "transparent",
+    color: "#64748b",
+    padding: 4,
+    display: "flex",
+    alignItems: "center",
+  },
+  cartFooter: {
+    borderTop: "1px solid #1e293b",
+    paddingTop: 12,
+    display: "flex",
+    flexDirection: "column",
+    gap: 8,
+  },
+  subtotalRow: {
+    display: "flex",
+    justifyContent: "space-between",
+    fontSize: 12.5,
+    color: "#94a3b8",
+  },
+  taxRow: {
+    display: "flex",
+    justifyContent: "space-between",
+    fontSize: 12,
+    color: "#64748b",
+  },
+  totalRow: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "baseline",
+    fontSize: 14,
+    fontWeight: 700,
+    color: "#f8fafc",
+    paddingTop: 4,
+  },
+  grandTotalText: {
+    fontSize: 22,
+    color: "#34d399",
+    fontFamily: "'JetBrains Mono', monospace",
+  },
+  chargeBtn: {
+    marginTop: 6,
+    padding: "14px",
+    borderRadius: 10,
+    background: "linear-gradient(135deg, #10b981, #059669)",
+    color: "#fff",
+    fontSize: 15,
+    fontWeight: 800,
+    boxShadow: "0 4px 14px rgba(16, 185, 129, 0.4)",
+    letterSpacing: "0.02em",
+  },
+  chargeBtnDisabled: {
+    opacity: 0.4,
+    boxShadow: "none",
+    cursor: "not-allowed",
+  },
+  loadingBox: {
+    padding: 30,
+    color: "#94a3b8",
+    textAlign: "center",
+  },
+  emptyGrid: {
+    padding: 40,
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    color: "#64748b",
+    gap: 10,
+  },
+};

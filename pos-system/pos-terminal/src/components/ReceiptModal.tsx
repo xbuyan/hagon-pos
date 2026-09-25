@@ -1,0 +1,515 @@
+import React, { useState } from "react";
+import { Sale } from "@/types";
+import { formatMoney } from "@/hooks/money";
+import { Printer, Download, X, FileText, CheckCircle2 } from "lucide-react";
+
+interface Props {
+  sale: Sale;
+  onClose: () => void;
+  onNewSale?: () => void;
+}
+
+export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
+  const [format, setFormat] = useState<"thermal" | "a4">("thermal");
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const handleDownloadPdf = () => {
+    // Target the Go server endpoint
+    const url = `http://localhost:8080/api/sales/${sale.id}/pdf`;
+    window.open(url, "_blank");
+  };
+
+  return (
+    <div className="modal-overlay">
+      <div style={styles.modalBox}>
+        {/* Modal Top Actions Header (hidden during print) */}
+        <div style={styles.modalHeader} className="no-print">
+          <div style={styles.headerLeft}>
+            <div style={styles.badgeSuccess}>
+              <CheckCircle2 size={16} color="#10b981" />
+              <span>Sale Complete</span>
+            </div>
+            <div style={styles.receiptTitle}>Invoice #{sale.receipt_no}</div>
+          </div>
+
+          <div style={styles.headerRight}>
+            {/* Format toggle: Thermal vs A4 */}
+            <div style={styles.formatToggle}>
+              <button
+                style={{
+                  ...styles.formatBtn,
+                  ...(format === "thermal" ? styles.formatBtnActive : {}),
+                }}
+                onClick={() => setFormat("thermal")}
+              >
+                80mm Thermal
+              </button>
+              <button
+                style={{
+                  ...styles.formatBtn,
+                  ...(format === "a4" ? styles.formatBtnActive : {}),
+                }}
+                onClick={() => setFormat("a4")}
+              >
+                A4 Tax Invoice
+              </button>
+            </div>
+
+            <button style={styles.closeBtn} onClick={onClose}>
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Receipt Body */}
+        <div style={styles.paperWrap}>
+          {format === "thermal" ? (
+            /* THERMAL 80MM RECEIPT VIEW */
+            <div style={styles.thermalReceipt} className="receipt-thermal-container">
+              <div style={styles.thermalCenter}>
+                <div style={styles.storeName}>HAGON POINT OF SALE</div>
+                <div style={styles.storeSub}>{sale.store_name || "Main Flagship Store"}</div>
+                <div style={styles.storeSub}>P.O. Box 41200 - 00100, Nairobi</div>
+                <div style={styles.storeSub}>PIN: P051283921Z • VAT Reg #01293</div>
+                <div style={styles.storeSub}>Tel: +254 700 000 111</div>
+              </div>
+
+              <div style={styles.dashedDivider} />
+
+              <div style={styles.receiptMetaRow}>
+                <span>RECEIPT:</span>
+                <strong>{sale.receipt_no}</strong>
+              </div>
+              <div style={styles.receiptMetaRow}>
+                <span>DATE:</span>
+                <span>{new Date(sale.created_at).toLocaleString()}</span>
+              </div>
+              <div style={styles.receiptMetaRow}>
+                <span>CASHIER:</span>
+                <span>{sale.cashier_name || "Manager/Cashier"}</span>
+              </div>
+              {sale.customer_name && (
+                <div style={styles.receiptMetaRow}>
+                  <span>CUSTOMER:</span>
+                  <span>{sale.customer_name}</span>
+                </div>
+              )}
+
+              <div style={styles.dashedDivider} />
+
+              {/* Items Table */}
+              <table style={styles.thermalTable}>
+                <thead>
+                  <tr>
+                    <th style={{ textAlign: "left" }}>ITEM</th>
+                    <th style={{ textAlign: "center" }}>QTY</th>
+                    <th style={{ textAlign: "right" }}>PRICE</th>
+                    <th style={{ textAlign: "right" }}>TOTAL</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(sale.items || []).map((it, idx) => (
+                    <tr key={idx}>
+                      <td style={{ textAlign: "left", maxWidth: 120 }}>{it.product_name}</td>
+                      <td style={{ textAlign: "center" }}>{it.quantity}</td>
+                      <td style={{ textAlign: "right" }}>{formatMoney(it.unit_price_cents)}</td>
+                      <td style={{ textAlign: "right" }}>{formatMoney(it.line_total_cents)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <div style={styles.dashedDivider} />
+
+              <div style={styles.summaryLine}>
+                <span>SUBTOTAL:</span>
+                <span>{formatMoney(sale.subtotal_cents)}</span>
+              </div>
+              {sale.discount_cents > 0 && (
+                <div style={styles.summaryLine}>
+                  <span>DISCOUNT:</span>
+                  <span>-{formatMoney(sale.discount_cents)}</span>
+                </div>
+              )}
+              <div style={styles.summaryLine}>
+                <span>VAT (16% INCL):</span>
+                <span>{formatMoney(sale.tax_cents)}</span>
+              </div>
+              <div style={{ ...styles.summaryLine, fontSize: 14, fontWeight: 700, margin: "6px 0" }}>
+                <span>TOTAL DUE:</span>
+                <span>{formatMoney(sale.total_cents)}</span>
+              </div>
+
+              <div style={styles.dashedDivider} />
+
+              <div style={styles.summaryLine}>
+                <span style={{ textTransform: "uppercase" }}>PAYMENT ({sale.payment_method}):</span>
+                <span>{formatMoney(sale.total_cents)}</span>
+              </div>
+              {sale.amount_tendered_cents !== undefined && (
+                <>
+                  <div style={styles.summaryLine}>
+                    <span>TENDERED:</span>
+                    <span>{formatMoney(sale.amount_tendered_cents)}</span>
+                  </div>
+                  <div style={styles.summaryLine}>
+                    <span>CHANGE:</span>
+                    <span>{formatMoney(sale.change_cents || 0)}</span>
+                  </div>
+                </>
+              )}
+
+              <div style={styles.dashedDivider} />
+
+              <div style={styles.thermalFooter}>
+                <div>THANK YOU FOR SHOPPING WITH US!</div>
+                <div>Goods once sold can be returned within 7 days with valid receipt.</div>
+                <div style={styles.barcodeSim}>* {sale.receipt_no} *</div>
+                <div style={{ fontSize: 9 }}>Powered by Hagon POS System</div>
+              </div>
+            </div>
+          ) : (
+            /* FORMAL A4 TAX INVOICE VIEW */
+            <div style={styles.a4Invoice} className="invoice-a4-container">
+              <div style={styles.a4Header}>
+                <div>
+                  <h2 style={{ fontSize: 24, color: "#0f172a", margin: 0 }}>HAGON ENTERPRISES LTD</h2>
+                  <div style={{ color: "#475569", fontSize: 13, marginTop: 4 }}>
+                    Headquarters: Nairobi CBD, Kenya<br />
+                    PIN: P051283921Z • VAT Registration #01293<br />
+                    Email: accounts@hagon.co.ke • Tel: +254 700 000 111
+                  </div>
+                </div>
+                <div style={{ textAlign: "right" }}>
+                  <div style={{ fontSize: 20, fontWeight: 800, color: "#1e293b" }}>TAX INVOICE</div>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: "#2563eb", marginTop: 4 }}>
+                    #{sale.receipt_no}
+                  </div>
+                  <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
+                    Date: {new Date(sale.created_at).toLocaleDateString()}
+                  </div>
+                  <div style={{ fontSize: 12, color: "#64748b" }}>
+                    Status: <strong style={{ color: "#16a34a", textTransform: "uppercase" }}>{sale.status}</strong>
+                  </div>
+                </div>
+              </div>
+
+              <hr style={{ border: "none", borderTop: "2px solid #e2e8f0", margin: "20px 0" }} />
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, marginBottom: 20 }}>
+                <div style={{ background: "#f8fafc", padding: 12, borderRadius: 8 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Billed To</div>
+                  <div style={{ fontSize: 14, fontWeight: 600, color: "#0f172a", marginTop: 4 }}>
+                    {sale.customer_name || "Walk-in Retail Customer"}
+                  </div>
+                  {sale.customer_phone && <div style={{ fontSize: 13, color: "#475569" }}>Tel: {sale.customer_phone}</div>}
+                </div>
+                <div style={{ background: "#f8fafc", padding: 12, borderRadius: 8 }}>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: "#64748b", textTransform: "uppercase" }}>Transaction Details</div>
+                  <div style={{ fontSize: 13, color: "#0f172a", marginTop: 4 }}>Store Branch: {sale.store_name || "Main Store"}</div>
+                  <div style={{ fontSize: 13, color: "#475569" }}>Cashier: {sale.cashier_name || "Cashier"}</div>
+                  <div style={{ fontSize: 13, color: "#475569", textTransform: "capitalize" }}>Payment: {sale.payment_method}</div>
+                </div>
+              </div>
+
+              <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: 20 }}>
+                <thead>
+                  <tr style={{ background: "#0f172a", color: "#fff" }}>
+                    <th style={{ padding: "8px 12px", textAlign: "left", fontSize: 12 }}>#</th>
+                    <th style={{ padding: "8px 12px", textAlign: "left", fontSize: 12 }}>Description</th>
+                    <th style={{ padding: "8px 12px", textAlign: "center", fontSize: 12 }}>Qty</th>
+                    <th style={{ padding: "8px 12px", textAlign: "right", fontSize: 12 }}>Unit Price</th>
+                    <th style={{ padding: "8px 12px", textAlign: "right", fontSize: 12 }}>Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(sale.items || []).map((it, idx) => (
+                    <tr key={idx} style={{ borderBottom: "1px solid #e2e8f0" }}>
+                      <td style={{ padding: "10px 12px", fontSize: 13, color: "#64748b" }}>{idx + 1}</td>
+                      <td style={{ padding: "10px 12px", fontSize: 13, fontWeight: 600, color: "#0f172a" }}>{it.product_name}</td>
+                      <td style={{ padding: "10px 12px", fontSize: 13, textAlign: "center" }}>{it.quantity}</td>
+                      <td style={{ padding: "10px 12px", fontSize: 13, textAlign: "right" }}>{formatMoney(it.unit_price_cents)}</td>
+                      <td style={{ padding: "10px 12px", fontSize: 13, textAlign: "right", fontWeight: 600 }}>{formatMoney(it.line_total_cents)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                <div style={{ width: 280 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", padding: "4px 0", fontSize: 13 }}>
+                    <span style={{ color: "#64748b" }}>Subtotal:</span>
+                    <span>{formatMoney(sale.subtotal_cents)}</span>
+                  </div>
+                  {sale.discount_cents > 0 && (
+                    <div style={{ display: "flex", justifyContent: "space-between", padding: "4px 0", fontSize: 13, color: "#dc2626" }}>
+                      <span>Discount:</span>
+                      <span>-{formatMoney(sale.discount_cents)}</span>
+                    </div>
+                  )}
+                  <div style={{ display: "flex", justifyContent: "space-between", padding: "4px 0", fontSize: 13 }}>
+                    <span style={{ color: "#64748b" }}>VAT (16% Incl):</span>
+                    <span>{formatMoney(sale.tax_cents)}</span>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderTop: "2px solid #0f172a", marginTop: 6, fontSize: 16, fontWeight: 700 }}>
+                    <span>Grand Total:</span>
+                    <span style={{ color: "#16a34a" }}>{formatMoney(sale.total_cents)}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Modal Bottom Actions (hidden during print) */}
+        <div style={styles.modalFooter} className="no-print">
+          <div style={styles.actionButtons}>
+            <button style={styles.printBtn} onClick={handlePrint}>
+              <Printer size={16} />
+              <span>Print {format === "thermal" ? "Thermal (80mm)" : "A4 Invoice"}</span>
+            </button>
+
+            <button style={styles.pdfBtn} onClick={handleDownloadPdf}>
+              <Download size={16} />
+              <span>Server PDF</span>
+            </button>
+          </div>
+
+          <div style={styles.rightActions}>
+            {onNewSale && (
+              <button style={styles.newSaleBtn} onClick={onNewSale}>
+                <FileText size={16} />
+                <span>New Sale</span>
+              </button>
+            )}
+            <button style={styles.doneBtn} onClick={onClose}>
+              Done
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const styles: Record<string, React.CSSProperties> = {
+  modalBox: {
+    backgroundColor: "#111827",
+    border: "1px solid #1f2937",
+    borderRadius: 16,
+    width: "100%",
+    maxWidth: 620,
+    maxHeight: "92vh",
+    display: "flex",
+    flexDirection: "column",
+    boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.7)",
+    overflow: "hidden",
+  },
+  modalHeader: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: "16px 20px",
+    borderBottom: "1px solid #1f2937",
+    backgroundColor: "#151e2e",
+  },
+  headerLeft: {
+    display: "flex",
+    alignItems: "center",
+    gap: 12,
+  },
+  badgeSuccess: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    background: "rgba(16, 185, 129, 0.15)",
+    color: "#34d399",
+    padding: "4px 8px",
+    borderRadius: 6,
+    fontSize: 12,
+    fontWeight: 600,
+  },
+  receiptTitle: {
+    fontSize: 14,
+    fontWeight: 700,
+    color: "#f8fafc",
+    fontFamily: "'JetBrains Mono', monospace",
+  },
+  headerRight: {
+    display: "flex",
+    alignItems: "center",
+    gap: 10,
+  },
+  formatToggle: {
+    display: "flex",
+    background: "#0b0f17",
+    padding: 3,
+    borderRadius: 8,
+    border: "1px solid #233148",
+  },
+  formatBtn: {
+    padding: "4px 10px",
+    borderRadius: 6,
+    background: "transparent",
+    color: "#94a3b8",
+    fontSize: 12,
+    fontWeight: 500,
+  },
+  formatBtnActive: {
+    backgroundColor: "#1e293b",
+    color: "#fff",
+    fontWeight: 600,
+  },
+  closeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 6,
+    background: "#1f2937",
+    color: "#9ca3af",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  paperWrap: {
+    flex: 1,
+    overflowY: "auto",
+    padding: 24,
+    backgroundColor: "#0d131f",
+    display: "flex",
+    justifyContent: "center",
+  },
+  thermalReceipt: {
+    width: 340,
+    background: "#ffffff",
+    color: "#000000",
+    borderRadius: 6,
+    padding: "16px 14px",
+    fontFamily: "'JetBrains Mono', monospace",
+    fontSize: 11,
+    boxShadow: "0 10px 25px rgba(0,0,0,0.5)",
+  },
+  thermalCenter: {
+    textAlign: "center",
+  },
+  storeName: {
+    fontSize: 14,
+    fontWeight: 800,
+    letterSpacing: "0.05em",
+  },
+  storeSub: {
+    fontSize: 10,
+    color: "#333",
+    marginTop: 1,
+  },
+  dashedDivider: {
+    borderTop: "1px dashed #555",
+    margin: "10px 0",
+  },
+  receiptMetaRow: {
+    display: "flex",
+    justifyContent: "space-between",
+    fontSize: 10.5,
+    margin: "2px 0",
+  },
+  thermalTable: {
+    width: "100%",
+    fontSize: 10.5,
+    borderCollapse: "collapse",
+    marginTop: 4,
+  },
+  summaryLine: {
+    display: "flex",
+    justifyContent: "space-between",
+    fontSize: 11,
+    margin: "2px 0",
+  },
+  thermalFooter: {
+    textAlign: "center",
+    fontSize: 10,
+    marginTop: 8,
+    display: "flex",
+    flexDirection: "column",
+    gap: 4,
+  },
+  barcodeSim: {
+    fontFamily: "monospace",
+    fontSize: 13,
+    fontWeight: 700,
+    letterSpacing: "0.15em",
+    marginTop: 4,
+  },
+  a4Invoice: {
+    width: "100%",
+    maxWidth: 540,
+    background: "#ffffff",
+    color: "#0f172a",
+    padding: 24,
+    borderRadius: 8,
+    boxShadow: "0 10px 25px rgba(0,0,0,0.5)",
+  },
+  a4Header: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+  },
+  modalFooter: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: "14px 20px",
+    backgroundColor: "#151e2e",
+    borderTop: "1px solid #1f2937",
+  },
+  actionButtons: {
+    display: "flex",
+    gap: 10,
+  },
+  printBtn: {
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#2563eb",
+    color: "#fff",
+    padding: "8px 14px",
+    borderRadius: 8,
+    fontSize: 13,
+    fontWeight: 600,
+  },
+  pdfBtn: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#1e293b",
+    color: "#cbd5e1",
+    border: "1px solid #334155",
+    padding: "8px 12px",
+    borderRadius: 8,
+    fontSize: 13,
+    fontWeight: 500,
+  },
+  rightActions: {
+    display: "flex",
+    gap: 8,
+  },
+  newSaleBtn: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#10b981",
+    color: "#fff",
+    padding: "8px 14px",
+    borderRadius: 8,
+    fontSize: 13,
+    fontWeight: 600,
+  },
+  doneBtn: {
+    backgroundColor: "#1e293b",
+    color: "#e2e8f0",
+    padding: "8px 14px",
+    borderRadius: 8,
+    fontSize: 13,
+  },
+};
