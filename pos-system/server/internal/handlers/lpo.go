@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -20,7 +21,8 @@ type LPOHandler struct {
 }
 
 type lpoItemInput struct {
-	ProductID       string `json:"product_id" binding:"required"`
+	ProductID       string `json:"product_id"`
+	ProductName     string `json:"product_name"`
 	QuantityOrdered int    `json:"quantity_ordered" binding:"required,gt=0"`
 	UnitCost        int64  `json:"unit_cost" binding:"required,min=0"`
 }
@@ -40,6 +42,10 @@ func (h *LPOHandler) Create(c *gin.Context) {
 	var req createLPORequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if len(req.Items) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "at least one LPO item is required"})
 		return
 	}
 
@@ -90,11 +96,26 @@ func (h *LPOHandler) Create(c *gin.Context) {
 	}
 
 	for _, item := range req.Items {
+		itemName := item.ProductName
+		if item.ProductID == "" {
+			itemName = strings.TrimSpace(itemName)
+			if itemName == "" {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "product_name is required for manual LPO items"})
+				return
+			}
+		} else {
+			err = tx.QueryRow(ctx, `SELECT name FROM products WHERE id = ?1`, item.ProductID).Scan(&itemName)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("product %s not found", item.ProductID)})
+				return
+			}
+		}
+
 		lineTotal := item.UnitCost * int64(item.QuantityOrdered)
 		_, err = tx.Exec(ctx, `
-			INSERT INTO lpo_items (lpo_id, product_id, quantity_ordered, quantity_received, unit_cost, line_total)
-			VALUES (?1, ?2, ?3, 0, ?4, ?5)`,
-			lpoID, item.ProductID, item.QuantityOrdered, item.UnitCost, lineTotal)
+			INSERT INTO lpo_items (lpo_id, product_id, item_name, quantity_ordered, quantity_received, unit_cost, line_total)
+			VALUES (?1, NULLIF(?2, ''), ?3, ?4, 0, ?5, ?6)`,
+			lpoID, item.ProductID, itemName, item.QuantityOrdered, item.UnitCost, lineTotal)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
@@ -123,11 +144,16 @@ func (h *LPOHandler) Create(c *gin.Context) {
 // List lists LPOs
 func (h *LPOHandler) List(c *gin.Context) {
 	rows, err := h.DB.Query(context.Background(), `
-		SELECT lpo.id, lpo.pr_id, lpo.supplier_id, sup.name as supplier_name, lpo.status, lpo.expected_date, lpo.total_amount, lpo.created_by, u.name as created_by_name, lpo.lpo_number, lpo.created_at
+		SELECT lpo.id, lpo.pr_id, lpo.supplier_id, sup.name as supplier_name, lpo.status, lpo.expected_date, lpo.total_amount, lpo.created_by, u.name as created_by_name, lpo.lpo_number, lpo.created_at,
+		       COALESCE(lpi.id, ''), COALESCE(lpi.lpo_id, ''), COALESCE(lpi.product_id, ''),
+		       COALESCE(lpi.item_name, p.name, ''), COALESCE(lpi.quantity_ordered, 0),
+		       COALESCE(lpi.quantity_received, 0), COALESCE(lpi.unit_cost, 0), COALESCE(lpi.line_total, 0)
 		FROM local_purchase_orders lpo
 		JOIN suppliers sup ON lpo.supplier_id = sup.id
 		JOIN users u ON lpo.created_by = u.id
-		ORDER BY lpo.created_at DESC`)
+		LEFT JOIN lpo_items lpi ON lpi.lpo_id = lpo.id
+		LEFT JOIN products p ON p.id = lpi.product_id
+		ORDER BY lpo.created_at DESC, lpi.id`)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -135,14 +161,35 @@ func (h *LPOHandler) List(c *gin.Context) {
 	defer rows.Close()
 
 	lpos := []models.LocalPurchaseOrder{}
+	lpoIndexes := make(map[string]int)
 	for rows.Next() {
 		var lpo models.LocalPurchaseOrder
-		err := rows.Scan(&lpo.ID, &lpo.PRID, &lpo.SupplierID, &lpo.SupplierName, &lpo.Status, &lpo.ExpectedDate, &lpo.TotalAmount, &lpo.CreatedBy, &lpo.CreatedByName, &lpo.LPONumber, &lpo.CreatedAt)
+		var item models.LPOItem
+		err := rows.Scan(
+			&lpo.ID, &lpo.PRID, &lpo.SupplierID, &lpo.SupplierName, &lpo.Status,
+			&lpo.ExpectedDate, &lpo.TotalAmount, &lpo.CreatedBy, &lpo.CreatedByName,
+			&lpo.LPONumber, &lpo.CreatedAt, &item.ID, &item.LPOID, &item.ProductID,
+			&item.ProductName, &item.QuantityOrdered, &item.QuantityReceived,
+			&item.UnitCost, &item.LineTotal,
+		)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
-		lpos = append(lpos, lpo)
+		index, exists := lpoIndexes[lpo.ID]
+		if !exists {
+			lpo.Items = []models.LPOItem{}
+			lpos = append(lpos, lpo)
+			index = len(lpos) - 1
+			lpoIndexes[lpo.ID] = index
+		}
+		if item.ID != "" {
+			lpos[index].Items = append(lpos[index].Items, item)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
 	}
 
 	c.JSON(http.StatusOK, lpos)
@@ -167,9 +214,9 @@ func (h *LPOHandler) Get(c *gin.Context) {
 	}
 
 	rows, err := h.DB.Query(ctx, `
-		SELECT lpi.id, lpi.lpo_id, lpi.product_id, p.name as product_name, lpi.quantity_ordered, lpi.quantity_received, lpi.unit_cost, lpi.line_total
+		SELECT lpi.id, lpi.lpo_id, COALESCE(lpi.product_id, ''), COALESCE(lpi.item_name, p.name, ''), lpi.quantity_ordered, lpi.quantity_received, lpi.unit_cost, lpi.line_total
 		FROM lpo_items lpi
-		JOIN products p ON lpi.product_id = p.id
+		LEFT JOIN products p ON lpi.product_id = p.id
 		WHERE lpi.lpo_id = ?1`, id)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -210,7 +257,8 @@ func (h *LPOHandler) Send(c *gin.Context) {
 }
 
 type receiveItemInput struct {
-	ProductID        string `json:"product_id" binding:"required"`
+	LPOItemID        string `json:"lpo_item_id"`
+	ProductID        string `json:"product_id"`
 	ReceivedQuantity int    `json:"received_quantity" binding:"required,gt=0"`
 }
 
@@ -229,6 +277,10 @@ func (h *LPOHandler) ReceiveGoods(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	if len(req.Items) == 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "at least one LPO item is required"})
+		return
+	}
 
 	ctx := context.Background()
 	tx, err := h.DB.Begin(ctx)
@@ -238,15 +290,7 @@ func (h *LPOHandler) ReceiveGoods(c *gin.Context) {
 	}
 	defer tx.Rollback(ctx)
 
-	// Inventory receipts must use the receiving user's assigned store.
 	var storeID string
-	err = tx.QueryRow(ctx, `
-		SELECT COALESCE(store_id, '') FROM users WHERE id = ?1 AND active = 1`,
-		userIDStr).Scan(&storeID)
-	if err != nil || storeID == "" {
-		c.JSON(http.StatusConflict, gin.H{"error": "assign this user to a store before receiving goods"})
-		return
-	}
 
 	var currentStatus string
 	err = tx.QueryRow(ctx, `SELECT status FROM local_purchase_orders WHERE id = ?1`, id).Scan(&currentStatus)
@@ -261,31 +305,58 @@ func (h *LPOHandler) ReceiveGoods(c *gin.Context) {
 	}
 
 	for _, item := range req.Items {
+		if item.LPOItemID == "" && item.ProductID == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "lpo_item_id or product_id is required"})
+			return
+		}
+
 		// Lock LPO line item
 		var ordered, received int
 		var unitCost int64
-		err = tx.QueryRow(ctx, `
-			SELECT quantity_ordered, quantity_received, unit_cost
-			FROM lpo_items WHERE lpo_id = ?1 AND product_id = ?2`,
-			id, item.ProductID).Scan(&ordered, &received, &unitCost)
+		var lpoItemID, productID string
+		if item.LPOItemID != "" {
+			err = tx.QueryRow(ctx, `
+				SELECT id, COALESCE(product_id, ''), quantity_ordered, quantity_received, unit_cost
+				FROM lpo_items WHERE lpo_id = ?1 AND id = ?2`,
+				id, item.LPOItemID).Scan(&lpoItemID, &productID, &ordered, &received, &unitCost)
+		} else {
+			err = tx.QueryRow(ctx, `
+				SELECT id, COALESCE(product_id, ''), quantity_ordered, quantity_received, unit_cost
+				FROM lpo_items WHERE lpo_id = ?1 AND product_id = ?2`,
+				id, item.ProductID).Scan(&lpoItemID, &productID, &ordered, &received, &unitCost)
+		}
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("product %s not ordered in this LPO", item.ProductID)})
+			c.JSON(http.StatusBadRequest, gin.H{"error": "item not ordered in this LPO"})
 			return
 		}
 
 		if received+item.ReceivedQuantity > ordered {
-			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("cannot receive more than ordered for product %s. Ordered: %d, Received: %d, New: %d", item.ProductID, ordered, received, item.ReceivedQuantity)})
+			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("cannot receive more than ordered. Ordered: %d, Received: %d, New: %d", ordered, received, item.ReceivedQuantity)})
 			return
 		}
 
 		// Update lpo_items
 		_, err = tx.Exec(ctx, `
 			UPDATE lpo_items SET quantity_received = quantity_received + ?1
-			WHERE lpo_id = ?2 AND product_id = ?3`,
-			item.ReceivedQuantity, id, item.ProductID)
+			WHERE id = ?2`,
+			item.ReceivedQuantity, lpoItemID)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
+		}
+
+		if productID == "" {
+			continue
+		}
+
+		if storeID == "" {
+			err = tx.QueryRow(ctx, `
+				SELECT COALESCE(store_id, '') FROM users WHERE id = ?1 AND active = 1`,
+				userIDStr).Scan(&storeID)
+			if err != nil || storeID == "" {
+				c.JSON(http.StatusConflict, gin.H{"error": "assign this user to a store before receiving goods"})
+				return
+			}
 		}
 
 		// Row-level lock stock_levels and increment
@@ -294,14 +365,14 @@ func (h *LPOHandler) ReceiveGoods(c *gin.Context) {
 			VALUES (?1, ?2, ?3)
 			ON CONFLICT (product_id, warehouse_id) DO UPDATE
 			SET quantity_on_hand = stock_levels.quantity_on_hand + EXCLUDED.quantity_on_hand`,
-			item.ProductID, storeID, item.ReceivedQuantity)
+			productID, storeID, item.ReceivedQuantity)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
 
 		// Aggregated products stock_qty for legacy code compatibility
-		_, err = tx.Exec(ctx, `UPDATE products SET stock_qty = stock_qty + ?1, cost_cents = ?2 WHERE id = ?3`, item.ReceivedQuantity, unitCost, item.ProductID)
+		_, err = tx.Exec(ctx, `UPDATE products SET stock_qty = stock_qty + ?1, cost_cents = ?2 WHERE id = ?3`, item.ReceivedQuantity, unitCost, productID)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
@@ -311,7 +382,7 @@ func (h *LPOHandler) ReceiveGoods(c *gin.Context) {
 		_, err = tx.Exec(ctx, `
 			INSERT INTO stock_movements (product_id, warehouse_id, movement_type, change_qty, reason, reference_type, reference_id, created_by)
 			VALUES (?1, ?2, 'purchase', ?3, 'restock', 'lpo', ?4, ?5)`,
-			item.ProductID, storeID, item.ReceivedQuantity, id, userIDStr)
+			productID, storeID, item.ReceivedQuantity, id, userIDStr)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
@@ -410,9 +481,9 @@ func (h *LPOHandler) PDF(c *gin.Context) {
 	}
 
 	rows, err := h.DB.Query(ctx, `
-		SELECT lpi.id, lpi.lpo_id, lpi.product_id, p.name as product_name, lpi.quantity_ordered, lpi.quantity_received, lpi.unit_cost, lpi.line_total
+		SELECT lpi.id, lpi.lpo_id, COALESCE(lpi.product_id, ''), COALESCE(lpi.item_name, p.name, ''), lpi.quantity_ordered, lpi.quantity_received, lpi.unit_cost, lpi.line_total
 		FROM lpo_items lpi
-		JOIN products p ON lpi.product_id = p.id
+		LEFT JOIN products p ON lpi.product_id = p.id
 		WHERE lpi.lpo_id = ?1`, id)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})

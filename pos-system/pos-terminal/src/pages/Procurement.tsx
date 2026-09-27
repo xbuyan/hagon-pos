@@ -10,6 +10,7 @@ import {
   FileCheck,
   CheckCircle2,
   X,
+  Send,
 } from "lucide-react";
 
 export default function Procurement() {
@@ -18,6 +19,7 @@ export default function Procurement() {
   const [requisitions, setRequisitions] = useState<PurchaseRequisition[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [lpoError, setLpoError] = useState("");
 
   const [activeTab, setActiveTab] = useState<"lpo" | "suppliers" | "requisitions">("lpo");
 
@@ -33,7 +35,13 @@ export default function Procurement() {
 
   // LPO form
   const [selectedSupplierId, setSelectedSupplierId] = useState("");
-  const [lpoItems, setLpoItems] = useState<{ product_id: string; quantity: number; cost: number }[]>([]);
+  const [expectedDate, setExpectedDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [lpoItems, setLpoItems] = useState<{
+    product_id: string;
+    product_name: string;
+    quantity: number;
+    cost: number;
+  }[]>([]);
 
   useEffect(() => {
     loadAll();
@@ -73,21 +81,43 @@ export default function Procurement() {
   };
 
   const handleReceiveGoods = async (lpo: LocalPurchaseOrder) => {
-    if (!confirm(`Confirm receipt of all ordered items for ${lpo.lpo_number}? This will automatically replenish inventory stock.`)) {
+    if (!confirm(`Confirm receipt of all remaining items for ${lpo.lpo_number}? Catalog products will be added to inventory.`)) {
       return;
     }
-    const items = lpo.items.map((i) => ({
-      product_id: i.product_id,
-      quantity: i.quantity_ordered,
-    }));
-    await DataService.receiveLPOGoods(lpo.id, items);
-    loadAll();
+    setLpoError("");
+    const items = lpo.items
+      .map((item) => ({
+        lpo_item_id: item.id ?? "",
+        product_id: item.product_id,
+        received_quantity: item.quantity_ordered - item.quantity_received,
+      }))
+      .filter((item) => item.received_quantity > 0);
+    try {
+      await DataService.receiveLPOGoods(lpo.id, items);
+      await loadAll();
+    } catch (error) {
+      setLpoError(error instanceof Error ? error.message : "Could not receive this purchase order.");
+    }
+  };
+
+  const handleSendLpo = async (lpo: LocalPurchaseOrder) => {
+    setLpoError("");
+    try {
+      await DataService.sendLPO(lpo.id);
+      await loadAll();
+    } catch (error) {
+      setLpoError(error instanceof Error ? error.message : "Could not send this purchase order.");
+    }
   };
 
   const handleAddLpoItem = () => {
-    if (products.length === 0) return;
     const first = products[0];
-    setLpoItems([...lpoItems, { product_id: first.id, quantity: 10, cost: first.cost_cents }]);
+    setLpoItems((items) => [...items, {
+      product_id: first?.id ?? "",
+      product_name: "",
+      quantity: 10,
+      cost: first?.cost_cents ?? 0,
+    }]);
   };
 
   const handleCreateLpoSubmit = async (e: React.FormEvent) => {
@@ -97,24 +127,28 @@ export default function Procurement() {
     const total = lpoItems.reduce((s, it) => s + it.quantity * it.cost, 0);
     const payload = {
       supplier_id: selectedSupplierId,
+      expected_date: expectedDate,
       total_amount: total,
-      items: lpoItems.map((it) => {
-        const prod = products.find((p) => p.id === it.product_id);
+      items: lpoItems.map((item) => {
+        const product = products.find((p) => p.id === item.product_id);
         return {
-          product_id: it.product_id,
-          product_name: prod ? prod.name : "Product",
-          quantity_ordered: it.quantity,
-          quantity_received: 0,
-          unit_cost: it.cost,
-          line_total: it.quantity * it.cost,
+          ...(item.product_id ? { product_id: item.product_id } : {}),
+          product_name: item.product_id ? product?.name ?? item.product_name : item.product_name.trim(),
+          quantity_ordered: item.quantity,
+          unit_cost: item.cost,
         };
       }),
     };
 
-    await DataService.createLPO(payload);
-    setShowLpoModal(false);
-    setLpoItems([]);
-    loadAll();
+    setLpoError("");
+    try {
+      await DataService.createLPO(payload);
+      setShowLpoModal(false);
+      setLpoItems([]);
+      await loadAll();
+    } catch (error) {
+      setLpoError(error instanceof Error ? error.message : "Could not create this purchase order.");
+    }
   };
 
   return (
@@ -189,6 +223,12 @@ export default function Procurement() {
         </button>
       </div>
 
+      {activeTab === "lpo" && lpoError && (
+        <div role="alert" style={{ color: "#fca5a5", background: "#451a1a", padding: 12, borderRadius: 8 }}>
+          {lpoError}
+        </div>
+      )}
+
       {/* TAB 1: LPOs */}
       {activeTab === "lpo" && (
         <div style={styles.tableCard}>
@@ -250,11 +290,21 @@ export default function Procurement() {
                       </td>
 
                       <td style={{ ...styles.td, textAlign: "right" }}>
-                        {!isReceived && (
+                        {lpo.status === "draft" && (
+                          <button
+                            style={styles.receiveBtn}
+                            onClick={() => handleSendLpo(lpo)}
+                            title="Mark LPO as sent to supplier"
+                          >
+                            <Send size={14} />
+                            <span>Mark Sent</span>
+                          </button>
+                        )}
+                        {(lpo.status === "sent" || lpo.status === "partially_received") && (
                           <button
                             style={styles.receiveBtn}
                             onClick={() => handleReceiveGoods(lpo)}
-                            title="Receive goods into stock"
+                            title="Receive goods into inventory"
                           >
                             <PackageCheck size={14} />
                             <span>Receive Goods</span>
@@ -262,7 +312,7 @@ export default function Procurement() {
                         )}
                         {isReceived && (
                           <span style={styles.receivedTag}>
-                            <CheckCircle2 size={13} color="#10b981" /> Stocked
+                            <CheckCircle2 size={13} color="#10b981" /> Received
                           </span>
                         )}
                       </td>
@@ -426,12 +476,18 @@ export default function Procurement() {
               </button>
             </div>
             <form onSubmit={handleCreateLpoSubmit} style={styles.modalBody}>
+              {lpoError && (
+                <div role="alert" style={{ color: "#fca5a5", background: "#451a1a", padding: 12, borderRadius: 8 }}>
+                  {lpoError}
+                </div>
+              )}
               <div>
                 <label style={styles.fieldLabel}>Select Supplier</label>
                 <select
                   style={styles.select}
                   value={selectedSupplierId}
                   onChange={(e) => setSelectedSupplierId(e.target.value)}
+                  required
                 >
                   {suppliers.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -439,6 +495,17 @@ export default function Procurement() {
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <label style={styles.fieldLabel}>Expected Delivery Date</label>
+                <input
+                  type="date"
+                  style={styles.input}
+                  value={expectedDate}
+                  onChange={(e) => setExpectedDate(e.target.value)}
+                  required
+                />
               </div>
 
               <div>
@@ -456,26 +523,48 @@ export default function Procurement() {
                 <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 220, overflowY: "auto" }}>
                   {lpoItems.map((item, idx) => (
                     <div key={idx} style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr auto", gap: 8, alignItems: "center" }}>
-                      <select
-                        style={styles.select}
-                        value={item.product_id}
-                        onChange={(e) => {
-                          const prod = products.find((p) => p.id === e.target.value);
-                          const updated = [...lpoItems];
-                          updated[idx] = {
-                            ...updated[idx],
-                            product_id: e.target.value,
-                            cost: prod ? prod.cost_cents : updated[idx].cost,
-                          };
-                          setLpoItems(updated);
-                        }}
-                      >
-                        {products.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </select>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                        <select
+                          style={styles.select}
+                          value={item.product_id}
+                          onChange={(e) => {
+                            const productId = e.target.value;
+                            const product = products.find((p) => p.id === productId);
+                            setLpoItems((items) => items.map((line, lineIndex) =>
+                              lineIndex === idx
+                                ? {
+                                  ...line,
+                                  product_id: productId,
+                                  product_name: product?.name ?? "",
+                                  cost: product ? product.cost_cents : line.cost,
+                                }
+                                : line
+                            ));
+                          }}
+                        >
+                          <option value="">Manual item (not in catalog)</option>
+                          {products.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                        {!item.product_id && (
+                          <input
+                            type="text"
+                            style={styles.input}
+                            placeholder="Manual item description"
+                            value={item.product_name}
+                            onChange={(e) => {
+                              const productName = e.target.value;
+                              setLpoItems((items) => items.map((line, lineIndex) =>
+                                lineIndex === idx ? { ...line, product_name: productName } : line
+                              ));
+                            }}
+                            required
+                          />
+                        )}
+                      </div>
 
                       <input
                         type="number"
@@ -484,28 +573,32 @@ export default function Procurement() {
                         placeholder="Qty"
                         value={item.quantity}
                         onChange={(e) => {
-                          const updated = [...lpoItems];
-                          updated[idx].quantity = parseInt(e.target.value) || 1;
-                          setLpoItems(updated);
+                          const quantity = parseInt(e.target.value, 10) || 1;
+                          setLpoItems((items) => items.map((line, lineIndex) =>
+                            lineIndex === idx ? { ...line, quantity } : line
+                          ));
                         }}
                       />
 
                       <input
                         type="number"
+                        min="0"
+                        step="0.01"
                         style={styles.input}
                         placeholder="Cost"
                         value={item.cost / 100}
                         onChange={(e) => {
-                          const updated = [...lpoItems];
-                          updated[idx].cost = Math.round(parseFloat(e.target.value || "0") * 100);
-                          setLpoItems(updated);
+                          const cost = Math.round(parseFloat(e.target.value || "0") * 100);
+                          setLpoItems((items) => items.map((line, lineIndex) =>
+                            lineIndex === idx ? { ...line, cost } : line
+                          ));
                         }}
                       />
 
                       <button
                         type="button"
                         style={{ background: "transparent", color: "#ef4444" }}
-                        onClick={() => setLpoItems(lpoItems.filter((_, i) => i !== idx))}
+                        onClick={() => setLpoItems((items) => items.filter((_, i) => i !== idx))}
                       >
                         <X size={16} />
                       </button>
@@ -522,7 +615,7 @@ export default function Procurement() {
                 >
                   Cancel
                 </button>
-                <button type="submit" style={styles.btnPrimary} disabled={lpoItems.length === 0}>
+                <button type="submit" style={styles.btnPrimary} disabled={lpoItems.length === 0 || !selectedSupplierId}>
                   Generate LPO
                 </button>
               </div>

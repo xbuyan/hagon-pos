@@ -311,7 +311,7 @@ export interface PurchaseRequisition {
 export interface LPOItem {
   id?: string;
   lpo_id?: string;
-  product_id: string;
+  product_id?: string;
   product_name: string;
   quantity_ordered: number;
   quantity_received: number;
@@ -324,7 +324,7 @@ export interface LocalPurchaseOrder {
   pr_id?: string;
   supplier_id: string;
   supplier_name: string;
-  status: "draft" | "sent" | "received" | "cancelled";
+  status: "draft" | "sent" | "partially_received" | "received" | "cancelled";
   expected_date?: string;
   total_amount: number;
   created_by: string;

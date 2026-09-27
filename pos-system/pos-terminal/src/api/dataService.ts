@@ -374,8 +374,50 @@ export const DataService = {
     return res.data;
   },
 
-  async receiveLPOGoods(lpoId: string, items: { product_id: string; quantity: number }[]): Promise<void> {
+  async sendLPO(lpoId: string): Promise<void> {
+    await api.post(`/lpos/${lpoId}/send`);
+    const lpos = getLocal<LocalPurchaseOrder[]>(K_LPOS, []);
+    setLocal(K_LPOS, lpos.map((lpo) =>
+      lpo.id === lpoId ? { ...lpo, status: "sent" } : lpo
+    ));
+  },
+
+  async receiveLPOGoods(
+    lpoId: string,
+    items: { lpo_item_id?: string; product_id?: string; received_quantity: number }[],
+  ): Promise<void> {
     await api.post(`/lpos/${lpoId}/receive`, { items });
+    const lpos = getLocal<LocalPurchaseOrder[]>(K_LPOS, []);
+    const updated = lpos.map((lpo) => {
+      if (lpo.id !== lpoId) return lpo;
+      const updatedItems = lpo.items.map((line) => {
+        const received = items.find((item) =>
+          item.lpo_item_id ? item.lpo_item_id === line.id : item.product_id === line.product_id
+        );
+        return received
+          ? { ...line, quantity_received: line.quantity_received + received.received_quantity }
+          : line;
+      });
+      const fullyReceived = updatedItems.every(
+        (line) => line.quantity_received >= line.quantity_ordered,
+      );
+      return {
+        ...lpo,
+        items: updatedItems,
+        status: fullyReceived ? "received" as const : "partially_received" as const,
+      };
+    });
+    setLocal(K_LPOS, updated);
+
+    const products = getLocal<Product[]>(K_PRODUCTS, []);
+    const updatedProducts = products.map((p) => {
+      const receivedQuantity = items
+        .filter((item) => item.product_id === p.id)
+        .reduce((total, item) => total + item.received_quantity, 0);
+      if (receivedQuantity > 0) return { ...p, stock_qty: p.stock_qty + receivedQuantity };
+      return p;
+    });
+    setLocal(K_PRODUCTS, updatedProducts);
   },
 
   // --------------------------------------------------------------------------
