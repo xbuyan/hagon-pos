@@ -1,6 +1,10 @@
 import { Navigate, Route, Routes } from "react-router-dom";
+import { useEffect } from "react";
 import { useAuthStore } from "@/store/authStore";
+import { useThemeStore } from "@/store/themeStore";
+import { canAccessRoute, ROLE_HOME_PATH } from "@/auth/roleAccess";
 import Navigation from "@/components/Navigation";
+import HagonAssistantWidget from "@/components/HagonAssistantWidget";
 import Login from "@/pages/Login";
 import POS from "@/pages/POS";
 import Dashboard from "@/pages/Dashboard";
@@ -14,29 +18,44 @@ import CashRegister from "@/pages/CashRegister";
 import Reconciliation from "@/pages/Reconciliation";
 import Customers from "@/pages/Customers";
 
-function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const token = useAuthStore((s) => s.token);
+function ProtectedRoute({ children, path }: { children: React.ReactNode; path: string }) {
+  const { token, user } = useAuthStore();
   if (!token) return <Navigate to="/login" replace />;
-  return <Navigation>{children}</Navigation>;
+  if (!user) return <Navigate to="/login" replace />;
+
+  const homePath = ROLE_HOME_PATH[user.role];
+  if (!homePath) return <Navigate to="/login" replace />;
+  if (!canAccessRoute(user.role, path)) return <Navigate to={homePath} replace />;
+
+  return (
+    <>
+      <Navigation>{children}</Navigation>
+      <HagonAssistantWidget />
+    </>
+  );
+}
+
+function RoleLandingRoute() {
+  const { token, user } = useAuthStore();
+  if (!token || !user) return <Navigate to="/login" replace />;
+  return <Navigate to={ROLE_HOME_PATH[user.role] || "/login"} replace />;
 }
 
 export default function App() {
+  const theme = useThemeStore((state) => state.theme);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
-      <Route
-        path="/"
-        element={
-          <ProtectedRoute>
-            <POS />
-          </ProtectedRoute>
-        }
-      />
-      <Route path="/pos" element={<Navigate to="/" replace />} />
+      <Route path="/" element={<RoleLandingRoute />} />
+      <Route path="/pos" element={<ProtectedRoute path="/pos"><POS /></ProtectedRoute>} />
       <Route
         path="/dashboard"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute path="/dashboard">
             <Dashboard />
           </ProtectedRoute>
         }
@@ -44,7 +63,7 @@ export default function App() {
       <Route
         path="/invoices"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute path="/invoices">
             <Invoicing />
           </ProtectedRoute>
         }
@@ -52,7 +71,7 @@ export default function App() {
       <Route
         path="/stock"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute path="/stock">
             <StockMonitoring />
           </ProtectedRoute>
         }
@@ -60,7 +79,7 @@ export default function App() {
       <Route
         path="/grn"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute path="/grn">
             <GRNManagement />
           </ProtectedRoute>
         }
@@ -68,7 +87,7 @@ export default function App() {
       <Route
         path="/register"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute path="/register">
             <CashRegister />
           </ProtectedRoute>
         }
@@ -76,7 +95,7 @@ export default function App() {
       <Route
         path="/customers"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute path="/customers">
             <Customers />
           </ProtectedRoute>
         }
@@ -84,7 +103,7 @@ export default function App() {
       <Route
         path="/reconciliation"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute path="/reconciliation">
             <Reconciliation />
           </ProtectedRoute>
         }
@@ -92,7 +111,7 @@ export default function App() {
       <Route
         path="/procurement"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute path="/procurement">
             <Procurement />
           </ProtectedRoute>
         }
@@ -100,7 +119,7 @@ export default function App() {
       <Route
         path="/reports"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute path="/reports">
             <Reports />
           </ProtectedRoute>
         }
@@ -108,7 +127,7 @@ export default function App() {
       <Route
         path="/managers"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute path="/managers">
             <ManagersAdmin />
           </ProtectedRoute>
         }

@@ -1,64 +1,48 @@
 import { create } from "zustand";
-import { User, Role } from "@/types";
+import { User } from "@/types";
 import { api } from "@/api/client";
-import { INITIAL_USERS } from "@/api/demoData";
 
 interface AuthState {
   user: User | null;
   token: string | null;
-  login: (email: string, password: string) => Promise<void>;
-  switchUser: (role: Role) => void;
+  login: (email: string, password: string) => Promise<User>;
   logout: () => void;
 }
 
-const storedUser = localStorage.getItem("pos_user");
-const defaultUser: User = {
-  id: "usr-1",
-  name: "Alex Kamau",
-  email: "admin@example.com",
-  role: "admin",
-  role_id: "role-admin",
-  role_name: "Administrator",
-  store_id: "store-1",
-  store_name: "Main Flagship Store",
-  active: true,
-};
+function readStoredUser(): User | null {
+  const token = localStorage.getItem("pos_token");
+  const rawUser = localStorage.getItem("pos_user");
+  if (!token || token.startsWith("demo-") || token === "demo-token-active" || !rawUser) {
+    localStorage.removeItem("pos_token");
+    localStorage.removeItem("pos_user");
+    return null;
+  }
+
+  try {
+    return JSON.parse(rawUser) as User;
+  } catch {
+    localStorage.removeItem("pos_user");
+    localStorage.removeItem("pos_token");
+    return null;
+  }
+}
+
+readStoredUser();
+const storedToken = localStorage.getItem("pos_token");
 
 export const useAuthStore = create<AuthState>((set) => ({
-  user: storedUser ? (JSON.parse(storedUser) as User) : defaultUser,
-  token: localStorage.getItem("pos_token") || "demo-token-active",
+  user: readStoredUser(),
+  token: storedToken,
 
   login: async (email, password) => {
-    try {
-      const res = await api.post("/auth/login", { email, password });
-      const { token, user } = res.data;
-      localStorage.setItem("pos_token", token);
-      localStorage.setItem("pos_user", JSON.stringify(user));
-      set({ token, user });
-    } catch (err: any) {
-      // If server is not reachable, check demo accounts
-      const matched = INITIAL_USERS.find(
-        (u) => u.email.toLowerCase() === email.toLowerCase()
-      );
-      if (matched) {
-        const dummyToken = `demo-${matched.role}-${Date.now()}`;
-        localStorage.setItem("pos_token", dummyToken);
-        localStorage.setItem("pos_user", JSON.stringify(matched));
-        set({ token: dummyToken, user: matched });
-        return;
-      }
-      throw err;
-    }
-  },
-
-  switchUser: (role: Role) => {
-    const matched = INITIAL_USERS.find((u) => u.role === role) || {
-      ...defaultUser,
-      role,
-      role_name: role.toUpperCase(),
-    };
-    localStorage.setItem("pos_user", JSON.stringify(matched));
-    set({ user: matched });
+    const res = await api.post<{ token: string; user: User }>("/auth/login", {
+      email,
+      password,
+    });
+    localStorage.setItem("pos_token", res.data.token);
+    localStorage.setItem("pos_user", JSON.stringify(res.data.user));
+    set({ token: res.data.token, user: res.data.user });
+    return res.data.user;
   },
 
   logout: () => {

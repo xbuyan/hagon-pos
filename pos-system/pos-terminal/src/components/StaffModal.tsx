@@ -36,8 +36,12 @@ export default function StaffModal({ roles, stores, onClose, onSave }: Props) {
       setError("Staff email is required.");
       return;
     }
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters.");
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.");
+      return;
+    }
+    if (roles.length === 0 || stores.length === 0 || !roleId || !storeId) {
+      setError("Load at least one role and store before creating a staff account.");
       return;
     }
 
@@ -102,12 +106,18 @@ export default function StaffModal({ roles, stores, onClose, onSave }: Props) {
             <input
               type="password"
               style={styles.input}
-              placeholder="Minimum 6 characters"
+              placeholder="Minimum 8 characters"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
             />
           </div>
+
+          {(roles.length === 0 || stores.length === 0) && (
+            <div role="alert" style={styles.errorBox}>
+              Staff creation requires roles and store branches from the server. Refresh the administration page and try again.
+            </div>
+          )}
 
           <div style={styles.grid2}>
             <div style={styles.field}>
@@ -116,6 +126,7 @@ export default function StaffModal({ roles, stores, onClose, onSave }: Props) {
                 style={styles.select}
                 value={roleId}
                 onChange={(e) => setRoleId(e.target.value)}
+                required
               >
                 {roles.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -131,6 +142,7 @@ export default function StaffModal({ roles, stores, onClose, onSave }: Props) {
                 style={styles.select}
                 value={storeId}
                 onChange={(e) => setStoreId(e.target.value)}
+                required
               >
                 {stores.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -147,7 +159,11 @@ export default function StaffModal({ roles, stores, onClose, onSave }: Props) {
             <button type="button" style={styles.cancelBtn} onClick={onClose} disabled={submitting}>
               Cancel
             </button>
-            <button type="submit" style={styles.submitBtn} disabled={submitting}>
+            <button
+              type="submit"
+              style={styles.submitBtn}
+              disabled={submitting || roles.length === 0 || stores.length === 0}
+            >
               {submitting ? "Creating..." : "Create Staff Account"}
             </button>
           </div>

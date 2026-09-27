@@ -79,6 +79,7 @@ export default function Invoicing() {
   const handleReturnConfirm = async (payload: {
     items: { product_id: string; quantity: number }[];
     reason: string;
+    refund_method: "cash" | "card" | "mpesa" | "other";
   }) => {
     if (!selectedSaleForReturn) return;
     await DataService.returnSale(selectedSaleForReturn.id, payload);

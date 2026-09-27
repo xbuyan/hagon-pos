@@ -143,7 +143,7 @@ export interface Supplier {
 }
 
 // ----------------------------------------------------------------------------
-// GOODS RECEIVED NOTE (GRN) - OFFLINE-FIRST
+// GOODS RECEIVED NOTE (GRN)
 // ----------------------------------------------------------------------------
 export type GRNStatus = "DRAFT" | "PENDING_SYNC" | "SYNCED" | "REJECTED";
 
@@ -187,12 +187,54 @@ export interface GoodsReceivedNote {
   items: GRNItem[];
 }
 
+export interface NewGRNSupplier {
+  name: string;
+  contact?: string;
+  payment_terms?: string;
+  lead_time_days: number;
+}
+
+export interface NewGRNProduct {
+  name: string;
+  sku: string;
+  unit: string;
+  price_cents: number;
+  reorder_level: number;
+}
+
+export interface CreateGRNItem {
+  product_id?: string;
+  product?: NewGRNProduct;
+  expected_qty: number;
+  received_qty: number;
+  damaged_qty: number;
+  rejected_qty: number;
+  free_qty: number;
+  unit_cost_cents: number;
+  batch_number?: string;
+  expiry_date?: string;
+}
+
+export interface CreateGoodsReceivedNote {
+  idempotency_key: string;
+  device_id: string;
+  supplier_id?: string;
+  supplier?: NewGRNSupplier;
+  po_number?: string;
+  delivery_note_no?: string;
+  supplier_invoice_no?: string;
+  warehouse_location: string;
+  freight_cents: number;
+  notes?: string;
+  items: CreateGRNItem[];
+}
+
 // ----------------------------------------------------------------------------
 // TILL & CASH REGISTER MANAGEMENT
 // ----------------------------------------------------------------------------
 export interface CashMovement {
   id: string;
-  type: "CASH_IN" | "CASH_OUT" | "PETTY_CASH" | "CASH_DROP";
+  type: "OPENING_FLOAT" | "CASH_IN" | "CASH_OUT" | "PETTY_CASH" | "CASH_DROP";
   amount_cents: number;
   reason: string;
   created_at: string;
@@ -291,4 +333,3 @@ export interface LocalPurchaseOrder {
   created_at: string;
   items: LPOItem[];
 }
-

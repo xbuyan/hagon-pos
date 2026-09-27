@@ -9,12 +9,18 @@ interface Props {
   onConfirm: (payload: {
     items: { product_id: string; quantity: number }[];
     reason: string;
+    refund_method: "cash" | "card" | "mpesa" | "other";
   }) => Promise<void>;
 }
 
 export default function ReturnModal({ sale, onClose, onConfirm }: Props) {
   const [returnQtys, setReturnQtys] = useState<Record<string, number>>({});
   const [reason, setReason] = useState("Customer return - defective or unsatisfied");
+  const [refundMethod, setRefundMethod] = useState<"cash" | "card" | "mpesa" | "other">(
+    sale.payment_method === "cash" || sale.payment_method === "card" || sale.payment_method === "mpesa"
+      ? sale.payment_method
+      : "other",
+  );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -28,7 +34,12 @@ export default function ReturnModal({ sale, onClose, onConfirm }: Props) {
     .map((i) => ({
       product_id: i.product_id,
       quantity: returnQtys[i.product_id] || 0,
-      refundCents: (returnQtys[i.product_id] || 0) * i.unit_price_cents,
+      refundCents: sale.subtotal_cents > 0
+        ? Math.round(
+            (i.line_total_cents * sale.total_cents * (returnQtys[i.product_id] || 0)) /
+              (sale.subtotal_cents * i.quantity),
+          )
+        : 0,
     }));
 
   const totalRefundCents = selectedItems.reduce((sum, i) => sum + i.refundCents, 0);
@@ -48,6 +59,7 @@ export default function ReturnModal({ sale, onClose, onConfirm }: Props) {
           quantity: i.quantity,
         })),
         reason,
+        refund_method: refundMethod,
       });
       onClose();
     } catch (err: any) {
@@ -76,8 +88,9 @@ export default function ReturnModal({ sale, onClose, onConfirm }: Props) {
           <div style={styles.alertNotice}>
             <AlertTriangle size={16} color="#f59e0b" style={{ flexShrink: 0 }} />
             <span>
-              Returned items will be automatically restocked to inventory and
-              refunded from cash drawer/register.
+              Returned quantities are recorded and restocked. Cash refunds are paid
+              from the active register shift; non-cash refunds are recorded for
+              processing through the selected payment channel.
             </span>
           </div>
 
@@ -113,11 +126,33 @@ export default function ReturnModal({ sale, onClose, onConfirm }: Props) {
                     />
                   </div>
                   <div style={{ textAlign: "right", fontWeight: 600, color: qty > 0 ? "#f59e0b" : "#64748b" }}>
-                    {formatMoney(qty * it.unit_price_cents)}
+                    {formatMoney(sale.subtotal_cents > 0
+                      ? Math.round((it.line_total_cents * sale.total_cents * qty) /
+                          (sale.subtotal_cents * it.quantity))
+                      : 0)}
                   </div>
                 </div>
               );
             })}
+          </div>
+
+          <div style={styles.field}>
+            <label style={styles.label}>Refund Method</label>
+            <select
+              style={styles.select}
+              value={refundMethod}
+              onChange={(e) => {
+                const method = e.target.value;
+                if (method === "cash" || method === "card" || method === "mpesa" || method === "other") {
+                  setRefundMethod(method);
+                }
+              }}
+            >
+              <option value="cash">Cash (active register shift required)</option>
+              <option value="card">Card</option>
+              <option value="mpesa">M-Pesa (manual reversal)</option>
+              <option value="other">Other</option>
+            </select>
           </div>
 
           <div style={styles.field}>

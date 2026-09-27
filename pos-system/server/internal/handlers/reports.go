@@ -8,13 +8,13 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"pos-server/internal/db"
 
 	"pos-server/internal/utils"
 )
 
 type ReportHandler struct {
-	DB *pgxpool.Pool
+	DB *db.DB
 }
 
 // cachedResponse helper to handle Redis/Memory caching
@@ -102,7 +102,7 @@ func (h *ReportHandler) StockTurnover(c *gin.Context) {
 					SUM(ABS(sm.change_qty) * p.cost_cents) as cogs_cents
 				FROM stock_movements sm
 				JOIN products p ON sm.product_id = p.id
-				WHERE sm.movement_type = 'sale' AND sm.created_at >= $1
+				WHERE sm.movement_type = 'sale' AND sm.created_at >= ?1
 				GROUP BY sm.product_id
 			),
 			inv_val AS (
@@ -174,7 +174,7 @@ func (h *ReportHandler) SlowMovingStock(c *gin.Context) {
 				COALESCE(SUM(ABS(sm.change_qty)), 0) as units_sold
 			FROM products p
 			LEFT JOIN stock_levels sl ON p.id = sl.product_id
-			LEFT JOIN stock_movements sm ON p.id = sm.product_id AND sm.movement_type = 'sale' AND sm.created_at >= $1
+			LEFT JOIN stock_movements sm ON p.id = sm.product_id AND sm.movement_type = 'sale' AND sm.created_at >= ?1
 			LEFT JOIN categories cat ON p.category_id = cat.id
 			WHERE p.active = TRUE
 			GROUP BY p.id, p.sku, p.name, cat.name
@@ -275,7 +275,7 @@ func (h *ReportHandler) ReorderSuggestions(c *gin.Context) {
 					product_id,
 					COALESCE(SUM(ABS(change_qty)) / 30.0, 0.1) as avg_daily_sales
 				FROM stock_movements
-				WHERE movement_type = 'sale' AND created_at >= now() - INTERVAL '30 days'
+				WHERE movement_type = 'sale' AND created_at >= datetime('now', '-30 days')
 				GROUP BY product_id
 			)
 			SELECT 
@@ -348,23 +348,23 @@ func (h *ReportHandler) SalesAnalysis(c *gin.Context) {
 
 	cacheKey := "report:sales_analysis:" + period
 	h.cachedResponse(c, cacheKey, 5*time.Minute, func() (interface{}, error) {
-		truncFormat := "day"
+		truncExpression := "datetime(created_at, 'start of day')"
 		if period == "week" {
-			truncFormat = "week"
+			truncExpression = "datetime(created_at, '-' || ((CAST(strftime('%w', created_at) AS INTEGER) + 6) % 7) || ' days', 'start of day')"
 		} else if period == "month" {
-			truncFormat = "month"
+			truncExpression = "datetime(created_at, 'start of month')"
 		}
 
 		rows, err := h.DB.Query(context.Background(), `
 			SELECT 
-				DATE_TRUNC($1, created_at) as label_time,
+				`+truncExpression+` as label_time,
 				SUM(total_cents) as revenue_cents,
 				COUNT(*) as transactions_count,
 				SUM(subtotal_cents - total_cents) as discounts_cents
 			FROM sales
-			WHERE status = 'completed' AND created_at >= now() - INTERVAL '6 months'
+			WHERE status = 'completed' AND created_at >= datetime('now', '-6 months')
 			GROUP BY label_time
-			ORDER BY label_time ASC`, truncFormat)
+			ORDER BY label_time ASC`)
 		if err != nil {
 			return nil, err
 		}
@@ -380,7 +380,12 @@ func (h *ReportHandler) SalesAnalysis(c *gin.Context) {
 		results := []SalesRow{}
 		for rows.Next() {
 			var r SalesRow
-			if err := rows.Scan(&r.LabelTime, &r.RevenueCents, &r.TransactionsCount, &r.DiscountsCents); err != nil {
+			var labelTime string
+			if err := rows.Scan(&labelTime, &r.RevenueCents, &r.TransactionsCount, &r.DiscountsCents); err != nil {
+				return nil, err
+			}
+			r.LabelTime, err = time.Parse("2006-01-02 15:04:05", labelTime)
+			if err != nil {
 				return nil, err
 			}
 			results = append(results, r)

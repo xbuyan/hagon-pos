@@ -1,42 +1,68 @@
 import React, { useEffect, useState } from "react";
-import { GoodsReceivedNote, GRNItem, Product, Supplier } from "@/types";
+import { isAxiosError } from "axios";
+import {
+  CreateGRNItem,
+  GoodsReceivedNote,
+  GRNItem,
+  Product,
+  Supplier,
+} from "@/types";
 import { DataService } from "@/api/dataService";
 import { OfflineEngine } from "@/api/offlineEngine";
 import { formatMoney } from "@/hooks/money";
 import {
   FileCheck,
   Plus,
-  RotateCw,
   PackageCheck,
-  AlertTriangle,
-  Building,
   Printer,
-  Calendar,
   X,
   CheckCircle2,
-  Clock,
-  ShieldCheck,
 } from "lucide-react";
+
+interface GRNLineForm extends GRNItem {
+  product_mode: "catalog" | "manual";
+  manual_sku: string;
+  manual_unit: string;
+  manual_price_cents: number;
+  manual_reorder_level: number;
+}
+
+function getGRNErrorMessage(error: unknown, fallback: string): string {
+  if (isAxiosError<{ error?: string }>(error)) {
+    return error.response?.data?.error || error.message;
+  }
+  return error instanceof Error ? error.message : fallback;
+}
 
 export default function GRNManagement() {
   const [grnList, setGrnList] = useState<GoodsReceivedNote[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   // Modal
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedGrn, setSelectedGrn] = useState<GoodsReceivedNote | null>(null);
 
   // Form State
+  const [supplierMode, setSupplierMode] = useState<"catalog" | "manual">("catalog");
   const [supplierId, setSupplierId] = useState("");
+  const [manualSupplier, setManualSupplier] = useState({
+    name: "",
+    contact: "",
+    payment_terms: "",
+    lead_time_days: 0,
+  });
   const [poNumber, setPoNumber] = useState("");
   const [deliveryNote, setDeliveryNote] = useState("");
   const [invoiceNo, setInvoiceNo] = useState("");
-  const [receivingLocation, setReceivingLocation] = useState("Main Flagship Store - Warehouse A");
+  const [receivingLocation, setReceivingLocation] = useState("");
   const [freightStr, setFreightStr] = useState("0");
   const [notes, setNotes] = useState("");
-  const [items, setItems] = useState<GRNItem[]>([]);
+  const [items, setItems] = useState<GRNLineForm[]>([]);
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
     loadData();
@@ -44,119 +70,164 @@ export default function GRNManagement() {
 
   async function loadData() {
     setLoading(true);
-    const [sList, pList] = await Promise.all([
-      DataService.getSuppliers(),
-      DataService.getProducts(true),
-    ]);
-    setSuppliers(sList);
-    setProducts(pList);
-    if (sList.length > 0 && !supplierId) {
-      setSupplierId(sList[0].id);
+    setLoadError(null);
+    try {
+      const [options, serverGRNs] = await Promise.all([
+        DataService.getGRNFormOptions(),
+        DataService.getGRNs(),
+      ]);
+      setSuppliers(options.suppliers);
+      setProducts(options.products);
+      setSupplierId((current) => current || options.suppliers[0]?.id || "");
+      setGrnList(serverGRNs);
+    } catch (error) {
+      setLoadError(getGRNErrorMessage(error, "Could not load GRN data from the server."));
+    } finally {
+      setLoading(false);
     }
-    const localGrns = OfflineEngine.getGRNs();
-    setGrnList(localGrns);
-    setLoading(false);
   }
 
-  const handleAddItem = () => {
-    if (products.length === 0) return;
-    const first = products[0];
-    const newItem: GRNItem = {
+  const createLineItem = (product?: Product): GRNLineForm => ({
       id: `grni-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-      product_id: first.id,
-      product_name: first.name,
-      expected_qty: 20,
-      received_qty: 20,
+      product_id: product?.id || "",
+      product_name: product?.name || "",
+      expected_qty: 0,
+      received_qty: 0,
       damaged_qty: 0,
       rejected_qty: 0,
       free_qty: 0,
-      unit_cost_cents: first.cost_cents,
-      batch_number: `BTH-${new Date().toISOString().slice(2, 7).replace("-", "")}`,
-      expiry_date: "2027-12-31",
-      line_total_cents: 20 * first.cost_cents,
-    };
-    setItems([...items, newItem]);
+      unit_cost_cents: product?.cost_cents || 0,
+      batch_number: "",
+      expiry_date: "",
+      line_total_cents: 0,
+      product_mode: product ? "catalog" : "manual",
+      manual_sku: "",
+      manual_unit: product?.unit || "each",
+      manual_price_cents: product?.price_cents || 0,
+      manual_reorder_level: product?.reorder_level || 0,
+  });
+
+  const handleAddItem = () => {
+    setFormError(null);
+    setItems((current) => [...current, createLineItem(products[0])]);
   };
 
-  const handleUpdateItem = (index: number, updates: Partial<GRNItem>) => {
-    const updated = [...items];
-    const cur = { ...updated[index], ...updates };
-    cur.line_total_cents = cur.received_qty * cur.unit_cost_cents;
-    updated[index] = cur;
-    setItems(updated);
-  };
-
-  const handleRemoveItem = (index: number) => {
-    setItems(items.filter((_, i) => i !== index));
-  };
-
-  const handleCreateGRN = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (items.length === 0) {
-      alert("Please add at least one line item to the Goods Received Note.");
-      return;
-    }
-
-    const sup = suppliers.find((s) => s.id === supplierId);
-    const freightCents = Math.round(parseFloat(freightStr || "0") * 100);
-    const totalItemsCents = items.reduce((s, it) => s + it.line_total_cents, 0);
-    const seq = OfflineEngine.getNextSequence();
-    const grnNo = `GRN-${OfflineEngine.getDeviceId()}-${String(seq).padStart(6, "0")}`;
-    const idempotencyKey = OfflineEngine.generateIdempotencyKey("GRN");
-
-    const newGRN: GoodsReceivedNote = {
-      id: `grn-${Date.now()}`,
-      grn_number: grnNo,
-      local_transaction_id: grnNo,
-      idempotency_key: idempotencyKey,
-      device_id: OfflineEngine.getDeviceId(),
-      supplier_id: supplierId,
-      supplier_name: sup ? sup.name : "Direct Supplier",
-      po_number: poNumber.trim() || undefined,
-      delivery_note_no: deliveryNote.trim() || undefined,
-      supplier_invoice_no: invoiceNo.trim() || undefined,
-      warehouse_location: receivingLocation,
-      receiving_date: new Date().toISOString(),
-      freight_cents: freightCents,
-      other_costs_cents: 0,
-      total_value_cents: totalItemsCents + freightCents,
-      status: "PENDING_SYNC",
-      notes: notes.trim() || undefined,
-      received_by: "usr-active",
-      received_by_name: "Store Manager",
-      created_at: new Date().toISOString(),
-      items,
-    };
-
-    // 1. Save GRN locally in offline engine
-    OfflineEngine.saveGRN(newGRN);
-
-    // 2. Immediately update local inventory levels (immutable stock increment)
-    items.forEach((it) => {
-      DataService.adjustStock(it.product_id, it.received_qty, "restock");
-    });
-
-    setShowCreateModal(false);
-    setItems([]);
+  const openCreateModal = () => {
+    setFormError(null);
+    setSupplierMode("catalog");
+    setManualSupplier({ name: "", contact: "", payment_terms: "", lead_time_days: 0 });
+    setSupplierId(suppliers[0]?.id || "");
     setPoNumber("");
     setDeliveryNote("");
     setInvoiceNo("");
-    loadData();
+    setFreightStr("0");
+    setNotes("");
+    setReceivingLocation("");
+    setItems([createLineItem(products[0])]);
+    setShowCreateModal(true);
   };
 
-  const handleSyncAll = () => {
-    const queue = OfflineEngine.getSyncQueue().filter((q) => q.entity_type === "GRN");
-    queue.forEach((q) => {
-      OfflineEngine.markItemStatus(q.operation_id, "SYNCED");
-    });
-    const updatedGrns = grnList.map((g) => ({ ...g, status: "SYNCED" as const, synced_at: new Date().toISOString() }));
-    localStorage.setItem("hagon_grn_records", JSON.stringify(updatedGrns));
-    setGrnList(updatedGrns);
-    alert(`Successfully synchronized ${queue.length} offline GRN records with server.`);
+  const handleUpdateItem = (index: number, updates: Partial<GRNLineForm>) => {
+    setItems((current) => current.map((item, itemIndex) => {
+      if (itemIndex !== index) return item;
+      const updated = { ...item, ...updates };
+      updated.line_total_cents = updated.received_qty * updated.unit_cost_cents;
+      return updated;
+    }));
+  };
+
+  const handleRemoveItem = (index: number) => {
+    setItems((current) => current.filter((_, itemIndex) => itemIndex !== index));
+  };
+
+  const handleCreateGRN = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (supplierMode === "catalog" && !supplierId) {
+      setFormError("Select a supplier or choose manual supplier entry.");
+      return;
+    }
+    if (supplierMode === "manual" && !manualSupplier.name.trim()) {
+      setFormError("Enter the supplier name.");
+      return;
+    }
+    if (!receivingLocation.trim()) {
+      setFormError("Enter the receiving warehouse or location.");
+      return;
+    }
+    if (items.length === 0) {
+      setFormError("Add at least one delivered product to the GRN.");
+      return;
+    }
+    if (items.some((item) =>
+      (item.product_mode === "catalog" && !item.product_id) ||
+      (item.product_mode === "manual" && (!item.product_name.trim() || !item.manual_sku.trim() || !item.manual_unit.trim())) ||
+      item.expected_qty < 0 || item.received_qty < 0 || item.damaged_qty < 0 ||
+      item.rejected_qty < 0 || item.free_qty < 0 || item.unit_cost_cents < 0 ||
+      item.damaged_qty + item.rejected_qty > item.received_qty ||
+      (item.received_qty === 0 && item.free_qty === 0)
+    )) {
+      setFormError("Check every product and quantity. Damaged and rejected quantities cannot exceed received quantity.");
+      return;
+    }
+    const freight = Number(freightStr);
+    if (!Number.isFinite(freight) || freight < 0) {
+      setFormError("Freight must be a valid non-negative amount.");
+      return;
+    }
+
+    setFormError(null);
+    setSubmitting(true);
+    try {
+      await DataService.createGRN({
+        idempotency_key: OfflineEngine.generateIdempotencyKey("GRN"),
+        device_id: OfflineEngine.getDeviceId(),
+        ...(supplierMode === "catalog"
+          ? { supplier_id: supplierId }
+          : { supplier: manualSupplier }),
+        po_number: poNumber.trim() || undefined,
+        delivery_note_no: deliveryNote.trim() || undefined,
+        supplier_invoice_no: invoiceNo.trim() || undefined,
+        warehouse_location: receivingLocation.trim(),
+        freight_cents: Math.round(freight * 100),
+        notes: notes.trim() || undefined,
+        items: items.map((item): CreateGRNItem => ({
+          ...(item.product_mode === "catalog"
+            ? { product_id: item.product_id }
+            : {
+                product: {
+                  name: item.product_name.trim(),
+                  sku: item.manual_sku.trim(),
+                  unit: item.manual_unit.trim(),
+                  price_cents: item.manual_price_cents,
+                  reorder_level: item.manual_reorder_level,
+                },
+              }),
+          expected_qty: item.expected_qty,
+          received_qty: item.received_qty,
+          damaged_qty: item.damaged_qty,
+          rejected_qty: item.rejected_qty,
+          free_qty: item.free_qty,
+          unit_cost_cents: item.unit_cost_cents,
+          batch_number: item.batch_number?.trim() || undefined,
+          expiry_date: item.expiry_date?.trim() || undefined,
+        })),
+      });
+      setShowCreateModal(false);
+      setItems([]);
+      setPoNumber("");
+      setDeliveryNote("");
+      setInvoiceNo("");
+      setFreightStr("0");
+      setNotes("");
+      await loadData();
+    } catch (error) {
+      setFormError(getGRNErrorMessage(error, "The GRN could not be saved to the server."));
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const totalValueSum = grnList.reduce((s, g) => s + g.total_value_cents, 0);
-  const pendingCount = grnList.filter((g) => g.status === "PENDING_SYNC").length;
 
   return (
     <div style={styles.container}>
@@ -165,31 +236,22 @@ export default function GRNManagement() {
         <div>
           <h1 style={styles.pageTitle}>Goods Received Notes (GRN)</h1>
           <div style={styles.pageSubtitle}>
-            Offline-first inbound procurement, batch tracking, and direct inventory intake
+            Record deliveries and update the server inventory in one transaction
           </div>
         </div>
 
         <div style={styles.headerActions}>
-          {pendingCount > 0 && (
-            <button style={styles.btnSync} onClick={handleSyncAll}>
-              <RotateCw size={15} />
-              <span>Sync {pendingCount} Pending GRNs</span>
-            </button>
-          )}
-
           <button
             style={styles.btnPrimary}
-            onClick={() => {
-              setItems([]);
-              handleAddItem();
-              setShowCreateModal(true);
-            }}
+            onClick={openCreateModal}
           >
             <Plus size={16} />
-            <span>Create Offline GRN</span>
+            <span>Create GRN</span>
           </button>
         </div>
       </div>
+
+      {loadError && <div role="alert" style={styles.formError}>{loadError}</div>}
 
       {/* KPI Cards */}
       <div style={styles.kpiGrid}>
@@ -200,27 +262,25 @@ export default function GRNManagement() {
         </div>
 
         <div style={styles.kpiCard}>
-          <div style={styles.kpiLabel}>OFFLINE GRN QUEUE</div>
-          <div style={{ ...styles.kpiValue, color: pendingCount > 0 ? "#f59e0b" : "#10b981" }}>
-            {pendingCount}
-          </div>
-          <div style={styles.kpiSub}>Queued for cloud sync</div>
+          <div style={styles.kpiLabel}>SERVER-SAVED NOTES</div>
+          <div style={{ ...styles.kpiValue, color: "#10b981" }}>{grnList.length}</div>
+          <div style={styles.kpiSub}>Inventory updated transactionally</div>
         </div>
 
         <div style={styles.kpiCard}>
-          <div style={styles.kpiLabel}>ACTIVE RECEIVING WAREHOUSE</div>
+          <div style={styles.kpiLabel}>RECEIVING LOCATION</div>
           <div style={{ ...styles.kpiValue, fontSize: 18, color: "#ffffff" }}>
-            Main Warehouse A
+            {receivingLocation || "Choose on each GRN"}
           </div>
-          <div style={styles.kpiSub}>Default inbound dock</div>
+          <div style={styles.kpiSub}>Entered for each receipt</div>
         </div>
 
         <div style={styles.kpiCard}>
           <div style={styles.kpiLabel}>IDEMPOTENCY ENGINE</div>
-          <div style={{ ...styles.kpiValue, fontSize: 18, color: "#dc2626" }}>
-            DEVICE-01:ACTIVE
+          <div style={{ ...styles.kpiValue, fontSize: 18, color: "#10b981" }}>
+            API ENFORCED
           </div>
-          <div style={styles.kpiSub}>Duplicate prevention verified</div>
+          <div style={styles.kpiSub}>Store-scoped retry protection</div>
         </div>
       </div>
 
@@ -234,11 +294,7 @@ export default function GRNManagement() {
             <p style={{ marginTop: 12, color: "#a1a1aa" }}>No Goods Received Notes created yet.</p>
             <button
               style={{ ...styles.btnPrimary, marginTop: 14 }}
-              onClick={() => {
-                setItems([]);
-                handleAddItem();
-                setShowCreateModal(true);
-              }}
+              onClick={openCreateModal}
             >
               Create First GRN
             </button>
@@ -252,13 +308,12 @@ export default function GRNManagement() {
                 <th style={styles.th}>PO / Invoice #</th>
                 <th style={styles.th}>Receiving Date</th>
                 <th style={{ ...styles.th, textAlign: "right" }}>Total Value</th>
-                <th style={{ ...styles.th, textAlign: "center" }}>Sync Status</th>
+                <th style={{ ...styles.th, textAlign: "center" }}>Record Status</th>
                 <th style={{ ...styles.th, textAlign: "right" }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {grnList.map((grn) => {
-                const isSynced = grn.status === "SYNCED";
                 return (
                   <tr key={grn.id} style={styles.tableRow}>
                     <td style={styles.td}>
@@ -286,15 +341,9 @@ export default function GRNManagement() {
                     </td>
 
                     <td style={{ ...styles.td, textAlign: "center" }}>
-                      {isSynced ? (
-                        <span style={styles.statusSynced}>
-                          <CheckCircle2 size={12} /> SYNCED
-                        </span>
-                      ) : (
-                        <span style={styles.statusPending}>
-                          <Clock size={12} /> PENDING SYNC
-                        </span>
-                      )}
+                      <span style={styles.statusSynced}>
+                        <CheckCircle2 size={12} /> SAVED
+                      </span>
                     </td>
 
                     <td style={{ ...styles.td, textAlign: "right" }}>
@@ -313,18 +362,18 @@ export default function GRNManagement() {
         )}
       </div>
 
-      {/* CREATE OFFLINE GRN MODAL */}
+      {/* CREATE GRN MODAL */}
       {showCreateModal && (
         <div className="modal-overlay">
           <div style={styles.modalBox}>
             <div style={styles.modalHeader}>
               <div>
-                <h2 style={styles.modalTitle}>Receive Goods (Create Offline GRN)</h2>
+                <h2 style={styles.modalTitle}>Receive Goods</h2>
                 <div style={styles.modalSub}>
-                  Stock will be incremented immediately and tagged with idempotency key
+                  The GRN and accepted quantities are saved to the server together.
                 </div>
               </div>
-              <button style={styles.closeBtn} onClick={() => setShowCreateModal(false)}>
+              <button type="button" style={styles.closeBtn} onClick={() => setShowCreateModal(false)}>
                 <X size={18} />
               </button>
             </div>
@@ -335,14 +384,25 @@ export default function GRNManagement() {
                   <label style={styles.fieldLabel}>Supplier *</label>
                   <select
                     style={styles.select}
-                    value={supplierId}
-                    onChange={(e) => setSupplierId(e.target.value)}
+                    value={supplierMode === "manual" ? "__manual__" : supplierId}
+                    onChange={(e) => {
+                      if (e.target.value === "__manual__") {
+                        setSupplierMode("manual");
+                        setSupplierId("");
+                      } else {
+                        setSupplierMode("catalog");
+                        setSupplierId(e.target.value);
+                      }
+                    }}
+                    required
                   >
+                    <option value="" disabled>Select a supplier</option>
                     {suppliers.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name}
                       </option>
                     ))}
+                    <option value="__manual__">Enter supplier manually…</option>
                   </select>
                 </div>
 
@@ -367,7 +427,57 @@ export default function GRNManagement() {
                 </div>
               </div>
 
+              {supplierMode === "manual" && (
+                <div style={styles.grid2}>
+                  <div>
+                    <label style={styles.fieldLabel}>New Supplier Name *</label>
+                    <input
+                      style={styles.input}
+                      value={manualSupplier.name}
+                      onChange={(e) => setManualSupplier((current) => ({ ...current, name: e.target.value }))}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label style={styles.fieldLabel}>Contact</label>
+                    <input
+                      style={styles.input}
+                      value={manualSupplier.contact}
+                      onChange={(e) => setManualSupplier((current) => ({ ...current, contact: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label style={styles.fieldLabel}>Payment Terms</label>
+                    <input
+                      style={styles.input}
+                      value={manualSupplier.payment_terms}
+                      onChange={(e) => setManualSupplier((current) => ({ ...current, payment_terms: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <label style={styles.fieldLabel}>Lead Time (days)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      style={styles.input}
+                      value={manualSupplier.lead_time_days}
+                      onChange={(e) => setManualSupplier((current) => ({ ...current, lead_time_days: parseInt(e.target.value, 10) || 0 }))}
+                    />
+                  </div>
+                </div>
+              )}
+
               <div style={styles.grid2}>
+                <div>
+                  <label style={styles.fieldLabel}>Receiving Warehouse / Location *</label>
+                  <input
+                    style={styles.input}
+                    placeholder="e.g. Main Store - Warehouse A"
+                    value={receivingLocation}
+                    onChange={(e) => setReceivingLocation(e.target.value)}
+                    required
+                  />
+                </div>
                 <div>
                   <label style={styles.fieldLabel}>Supplier Invoice #</label>
                   <input
@@ -377,11 +487,15 @@ export default function GRNManagement() {
                     onChange={(e) => setInvoiceNo(e.target.value)}
                   />
                 </div>
+              </div>
 
+              <div style={styles.grid2}>
                 <div>
                   <label style={styles.fieldLabel}>Freight / Landed Costs (KES)</label>
                   <input
                     type="number"
+                    min="0"
+                    step="0.01"
                     style={styles.input}
                     placeholder="0.00"
                     value={freightStr}
@@ -394,10 +508,18 @@ export default function GRNManagement() {
               <div style={styles.itemsSection}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
                   <span style={{ fontSize: 13, fontWeight: 700, color: "#ffffff" }}>Delivered Products Breakdown</span>
-                  <button type="button" style={styles.addItemBtn} onClick={handleAddItem}>
+                  <button
+                    type="button"
+                    style={styles.addItemBtn}
+                    onClick={handleAddItem}
+                  >
                     + Add Delivered Item
                   </button>
                 </div>
+
+                {items.length === 0 ? (
+                  <div style={styles.emptyItems}>No products added yet. Use “Add Delivered Item” to start.</div>
+                ) : null}
 
                 <div style={styles.itemsTableWrap}>
                   <table style={styles.subTable}>
@@ -407,6 +529,8 @@ export default function GRNManagement() {
                         <th style={{ textAlign: "center" }}>Expected</th>
                         <th style={{ textAlign: "center" }}>Received</th>
                         <th style={{ textAlign: "center" }}>Damaged</th>
+                        <th style={{ textAlign: "center" }}>Rejected</th>
+                        <th style={{ textAlign: "center" }}>Free</th>
                         <th style={{ textAlign: "right" }}>Unit Cost (KES)</th>
                         <th style={{ textAlign: "right" }}>Total</th>
                         <th></th>
@@ -418,22 +542,82 @@ export default function GRNManagement() {
                           <td>
                             <select
                               style={styles.selectSmall}
-                              value={it.product_id}
+                              value={it.product_mode === "manual" ? "__manual__" : it.product_id}
                               onChange={(e) => {
+                                if (e.target.value === "__manual__") {
+                                  handleUpdateItem(idx, {
+                                    product_id: "",
+                                    product_name: "",
+                                    product_mode: "manual",
+                                    manual_sku: "",
+                                    manual_unit: "each",
+                                    manual_price_cents: 0,
+                                    manual_reorder_level: 0,
+                                  });
+                                  return;
+                                }
                                 const prod = products.find((p) => p.id === e.target.value);
                                 handleUpdateItem(idx, {
                                   product_id: e.target.value,
                                   product_name: prod ? prod.name : "Product",
                                   unit_cost_cents: prod ? prod.cost_cents : it.unit_cost_cents,
+                                  product_mode: "catalog",
+                                  manual_sku: prod?.sku || "",
+                                  manual_unit: prod?.unit || "each",
+                                  manual_price_cents: prod?.price_cents || 0,
+                                  manual_reorder_level: prod?.reorder_level || 0,
                                 });
                               }}
                             >
+                              <option value="__manual__">Enter product manually…</option>
                               {products.map((p) => (
                                 <option key={p.id} value={p.id}>
                                   {p.name} ({p.sku})
                                 </option>
                               ))}
                             </select>
+                            {it.product_mode === "manual" && (
+                              <div style={{ display: "grid", gap: 5, marginTop: 6 }}>
+                                <input
+                                  style={styles.selectSmall}
+                                  placeholder="Product name *"
+                                  value={it.product_name}
+                                  onChange={(e) => handleUpdateItem(idx, { product_name: e.target.value })}
+                                  required
+                                />
+                                <input
+                                  style={styles.selectSmall}
+                                  placeholder="Unique SKU *"
+                                  value={it.manual_sku}
+                                  onChange={(e) => handleUpdateItem(idx, { manual_sku: e.target.value })}
+                                  required
+                                />
+                                <input
+                                  style={styles.selectSmall}
+                                  placeholder="Unit (e.g. bottle)"
+                                  value={it.manual_unit}
+                                  onChange={(e) => handleUpdateItem(idx, { manual_unit: e.target.value })}
+                                  required
+                                />
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  style={styles.selectSmall}
+                                  placeholder="Selling price (KES)"
+                                  value={it.manual_price_cents / 100}
+                                  onChange={(e) => handleUpdateItem(idx, { manual_price_cents: Math.round(Number(e.target.value || 0) * 100) })}
+                                />
+                                <input
+                                  type="number"
+                                  min="0"
+                                  style={styles.selectSmall}
+                                  placeholder="Reorder level"
+                                  value={it.manual_reorder_level}
+                                  onChange={(e) => handleUpdateItem(idx, { manual_reorder_level: Number(e.target.value) || 0 })}
+                                />
+                              </div>
+                            )}
                           </td>
 
                           <td style={{ textAlign: "center" }}>
@@ -444,6 +628,30 @@ export default function GRNManagement() {
                               value={it.expected_qty}
                               onChange={(e) =>
                                 handleUpdateItem(idx, { expected_qty: parseInt(e.target.value) || 0 })
+                              }
+                            />
+                          </td>
+
+                          <td style={{ textAlign: "center" }}>
+                            <input
+                              type="number"
+                              min="0"
+                              style={styles.numInput}
+                              value={it.rejected_qty}
+                              onChange={(e) =>
+                                handleUpdateItem(idx, { rejected_qty: parseInt(e.target.value) || 0 })
+                              }
+                            />
+                          </td>
+
+                          <td style={{ textAlign: "center" }}>
+                            <input
+                              type="number"
+                              min="0"
+                              style={styles.numInput}
+                              value={it.free_qty}
+                              onChange={(e) =>
+                                handleUpdateItem(idx, { free_qty: parseInt(e.target.value) || 0 })
                               }
                             />
                           </td>
@@ -506,6 +714,8 @@ export default function GRNManagement() {
                 </div>
               </div>
 
+              {formError && <div role="alert" style={styles.formError}>{formError}</div>}
+
               <div>
                 <label style={styles.fieldLabel}>Receiving Inspector Notes</label>
                 <input
@@ -524,8 +734,12 @@ export default function GRNManagement() {
                 >
                   Cancel
                 </button>
-                <button type="submit" style={styles.btnPrimary}>
-                  Commit GRN &amp; Restock Stock
+                <button
+                  type="submit"
+                  style={styles.btnPrimary}
+                  disabled={submitting}
+                >
+                  {submitting ? "Saving GRN…" : "Save GRN & Update Stock"}
                 </button>
               </div>
             </form>
@@ -579,6 +793,8 @@ export default function GRNManagement() {
                     <th style={{ textAlign: "center" }}>Expected</th>
                     <th style={{ textAlign: "center" }}>Received</th>
                     <th style={{ textAlign: "center" }}>Damaged</th>
+                    <th style={{ textAlign: "center" }}>Rejected</th>
+                    <th style={{ textAlign: "center" }}>Free</th>
                     <th style={{ textAlign: "right" }}>Cost</th>
                     <th style={{ textAlign: "right" }}>Total</th>
                   </tr>
@@ -590,6 +806,8 @@ export default function GRNManagement() {
                       <td style={{ textAlign: "center" }}>{it.expected_qty}</td>
                       <td style={{ textAlign: "center", color: "#10b981", fontWeight: 700 }}>{it.received_qty}</td>
                       <td style={{ textAlign: "center", color: it.damaged_qty > 0 ? "#ef4444" : "#71717a" }}>{it.damaged_qty}</td>
+                      <td style={{ textAlign: "center", color: it.rejected_qty > 0 ? "#ef4444" : "#71717a" }}>{it.rejected_qty}</td>
+                      <td style={{ textAlign: "center" }}>{it.free_qty}</td>
                       <td style={{ textAlign: "right" }}>{formatMoney(it.unit_cost_cents)}</td>
                       <td style={{ textAlign: "right", fontWeight: 700, color: "#ffffff" }}>{formatMoney(it.line_total_cents)}</td>
                     </tr>
@@ -647,18 +865,6 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
     fontWeight: 700,
     boxShadow: "0 4px 14px rgba(220, 38, 38, 0.4)",
-  },
-  btnSync: {
-    display: "flex",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "#16161a",
-    border: "1px solid #dc2626",
-    color: "#ef4444",
-    padding: "10px 16px",
-    borderRadius: 8,
-    fontSize: 13,
-    fontWeight: 700,
   },
   btnSecondary: {
     backgroundColor: "#1f1f23",
@@ -745,17 +951,6 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 4,
     backgroundColor: "rgba(16, 185, 129, 0.12)",
     color: "#34d399",
-    padding: "3px 8px",
-    borderRadius: 4,
-    fontSize: 10.5,
-    fontWeight: 800,
-  },
-  statusPending: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: "rgba(245, 158, 11, 0.12)",
-    color: "#fbbf24",
     padding: "3px 8px",
     borderRadius: 4,
     fontSize: 10.5,
@@ -865,6 +1060,20 @@ const styles: Record<string, React.CSSProperties> = {
     color: "#ef4444",
     fontSize: 12,
     fontWeight: 700,
+    cursor: "pointer",
+  },
+  formError: {
+    color: "#fca5a5",
+    backgroundColor: "rgba(239, 68, 68, 0.12)",
+    border: "1px solid rgba(239, 68, 68, 0.3)",
+    borderRadius: 6,
+    padding: "8px 10px",
+    fontSize: 12,
+  },
+  emptyItems: {
+    color: "#a1a1aa",
+    padding: "12px 4px",
+    fontSize: 12,
   },
   itemsTableWrap: {
     overflowX: "auto",

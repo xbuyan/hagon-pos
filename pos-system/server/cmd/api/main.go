@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/gin-contrib/cors"
@@ -18,7 +19,7 @@ import (
 
 func main() {
 	// Load .env if present (ignored in production where env vars are injected)
-	if err := godotenv.Load(); err != nil {
+	if err := godotenv.Load(".env"); err != nil {
 		log.Println("no .env file found, relying on system environment variables")
 	}
 
@@ -68,14 +69,21 @@ func main() {
 
 	router := gin.Default()
 
+	allowedOrigins := make(map[string]struct{})
+	origins := os.Getenv("FRONTEND_ORIGINS")
+	if origins == "" {
+		origins = "http://localhost:1420,http://127.0.0.1:1420,http://localhost:3000,tauri://localhost,http://tauri.localhost"
+	}
+	for _, origin := range strings.Split(origins, ",") {
+		if trimmed := strings.TrimSpace(origin); trimmed != "" {
+			allowedOrigins[trimmed] = struct{}{}
+		}
+	}
+
 	router.Use(cors.New(cors.Config{
 		AllowOriginFunc: func(origin string) bool {
-			switch origin {
-			case "http://localhost:1420", "http://localhost:3000", "tauri://localhost":
-				return true
-			default:
-				return false
-			}
+			_, allowed := allowedOrigins[origin]
+			return allowed
 		},
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization"},

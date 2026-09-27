@@ -4,13 +4,13 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"pos-server/internal/db"
 
 	"pos-server/internal/handlers"
 	"pos-server/internal/middleware"
 )
 
-func Register(r *gin.Engine, db *pgxpool.Pool) {
+func Register(r *gin.Engine, db *db.DB) {
 	auth := &handlers.AuthHandler{DB: db}
 	products := &handlers.ProductHandler{DB: db}
 	categories := &handlers.CategoryHandler{DB: db}
@@ -18,17 +18,25 @@ func Register(r *gin.Engine, db *pgxpool.Pool) {
 	users := &handlers.UserHandler{DB: db}
 	requisitions := &handlers.RequisitionHandler{DB: db}
 	lpo := &handlers.LPOHandler{DB: db}
+	grns := &handlers.GRNHandler{DB: db}
 	reports := &handlers.ReportHandler{DB: db}
+	mpesa := &handlers.MpesaHandler{DB: db}
+	customers := &handlers.CustomerHandler{DB: db}
+	assistant := &handlers.AssistantHandler{DB: db}
+	cashRegister := &handlers.CashRegisterHandler{DB: db}
 
 	// Health
-	r.GET("/health", func(c *gin.Context) {
+	health := func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
 			"status": "ok",
 		})
-	})
+	}
+	r.GET("/health", health)
+	r.GET("/api/health", health)
 
 	// Authentication
 	r.POST("/api/auth/login", auth.Login)
+	r.POST("/api/mpesa/callback", mpesa.STKCallback)
 
 	// Protected API
 	api := r.Group("/api")
@@ -37,11 +45,20 @@ func Register(r *gin.Engine, db *pgxpool.Pool) {
 	{
 		// Current user
 		api.GET("/me", auth.Me)
+		api.POST("/assistant/chat", assistant.Chat)
+
+		// Cash register and till sessions
+		tillGroup := api.Group("/tills")
+		tillGroup.Use(middleware.RequireRole("admin", "manager", "cashier"))
+		tillGroup.GET("/active", cashRegister.Active)
+		tillGroup.POST("", cashRegister.Open)
+		tillGroup.POST("/:terminal/movements", cashRegister.Movement)
+		tillGroup.POST("/:id/close", cashRegister.Close)
 
 		// Products
 		api.GET(
 			"/products",
-			middleware.RequireRole("admin", "manager"),
+			middleware.RequireRole("admin", "manager", "cashier", "storekeeper", "procurement"),
 			products.List,
 		)
 
@@ -65,14 +82,14 @@ func Register(r *gin.Engine, db *pgxpool.Pool) {
 
 		api.PATCH(
 			"/products/:id/stock",
-			middleware.RequireRole("admin", "manager"),
+			middleware.RequireRole("admin", "manager", "storekeeper"),
 			products.AdjustStock,
 		)
 
 		// Categories
 		api.GET(
 			"/categories",
-			middleware.RequireRole("admin", "manager"),
+			middleware.RequireRole("admin", "manager", "cashier", "storekeeper"),
 			categories.List,
 		)
 
@@ -88,25 +105,25 @@ func Register(r *gin.Engine, db *pgxpool.Pool) {
 		{
 			salesGroup.POST(
 				"",
-				middleware.RequireRole("admin", "manager"),
+				middleware.RequireRole("admin", "manager", "cashier"),
 				sales.Create,
 			)
 
 			salesGroup.GET(
 				"",
-				middleware.RequireRole("admin", "manager"),
+				middleware.RequireRole("admin", "manager", "cashier"),
 				sales.List,
 			)
 
 			salesGroup.GET(
 				"/:id",
-				middleware.RequireRole("admin", "manager"),
+				middleware.RequireRole("admin", "manager", "cashier"),
 				sales.Get,
 			)
 
 			salesGroup.GET(
 				"/:id/pdf",
-				middleware.RequireRole("admin", "manager"),
+				middleware.RequireRole("admin", "manager", "cashier"),
 				sales.PDF,
 			)
 
@@ -122,6 +139,18 @@ func Register(r *gin.Engine, db *pgxpool.Pool) {
 				sales.ReturnSale,
 			)
 		}
+
+		// M-Pesa STK Push
+		mpesaGroup := api.Group("/mpesa")
+		mpesaGroup.Use(middleware.RequireRole("admin", "manager", "cashier"))
+		mpesaGroup.POST("/stk", mpesa.StartSTKPush)
+		mpesaGroup.GET("/stk/:id", mpesa.STKStatus)
+
+		// Customers
+		customerGroup := api.Group("/customers")
+		customerGroup.Use(middleware.RequireRole("admin", "manager", "cashier"))
+		customerGroup.GET("", customers.List)
+		customerGroup.POST("", customers.Create)
 
 		// Users
 		adminGroup := api.Group("")
@@ -241,13 +270,19 @@ func Register(r *gin.Engine, db *pgxpool.Pool) {
 			)
 		}
 
+		// Direct goods receiving
+		grnGroup := api.Group("/grns")
+		grnGroup.Use(middleware.RequireRole("admin", "manager", "storekeeper", "procurement"))
+		grnGroup.GET("", grns.List)
+		grnGroup.POST("", grns.Create)
+
 		// Suppliers
 		supGroup := api.Group("/suppliers")
 
 		{
 			supGroup.GET(
 				"",
-				middleware.RequireRole("admin", "manager"),
+				middleware.RequireRole("admin", "manager", "storekeeper", "procurement"),
 				lpo.ListSuppliers,
 			)
 

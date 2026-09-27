@@ -4,14 +4,14 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"pos-server/internal/db"
 
 	"pos-server/internal/models"
 	"pos-server/internal/utils"
 )
 
 type UserHandler struct {
-	DB *pgxpool.Pool
+	DB *db.DB
 }
 
 // LIST USERS
@@ -113,7 +113,7 @@ func (h *UserHandler) Create(c *gin.Context) {
 		`
 		SELECT name
 		FROM roles
-		WHERE id = $1
+		WHERE id = ?1
 		`,
 		req.RoleID,
 	).Scan(&roleName)
@@ -134,7 +134,7 @@ func (h *UserHandler) Create(c *gin.Context) {
 		`
 		SELECT id
 		FROM stores
-		WHERE id = $1
+		WHERE id = ?1
 		`,
 		req.StoreID,
 	).Scan(&storeID)
@@ -175,13 +175,13 @@ func (h *UserHandler) Create(c *gin.Context) {
 			active
 		)
 		VALUES (
-			$1,
-			$2,
-			$3,
-			$4,
-			$5,
+			?1,
+			?2,
+			?3,
+			?4,
+			?5,
 			'active',
-			$6,
+			?6,
 			true
 		)
 		RETURNING id
@@ -226,12 +226,12 @@ func (h *UserHandler) Create(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusCreated, gin.H{
-		"id":      id,
-		"name":    req.Name,
-		"email":   req.Email,
-		"role_id": req.RoleID,
+		"id":       id,
+		"name":     req.Name,
+		"email":    req.Email,
+		"role_id":  req.RoleID,
 		"store_id": req.StoreID,
-		"status":  "active",
+		"status":   "active",
 	})
 }
 
@@ -264,10 +264,10 @@ func (h *UserHandler) SetActive(c *gin.Context) {
 		`
 		UPDATE users
 		SET
-			status = $1,
-			active = $2,
-			updated_at = NOW()
-		WHERE id = $3
+			status = ?1,
+			active = ?2,
+			updated_at = CURRENT_TIMESTAMP
+		WHERE id = ?3
 		`,
 		status,
 		req.Active,
@@ -453,7 +453,7 @@ func (h *UserHandler) CreateStore(c *gin.Context) {
 			name,
 			location
 		)
-		VALUES ($1, $2)
+		VALUES (?1, ?2)
 		RETURNING id
 		`,
 		req.Name,

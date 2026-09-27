@@ -1,7 +1,5 @@
 import React, { useState } from "react";
-import { formatMoney } from "@/hooks/money";
-import { DataService } from "@/api/dataService";
-import { OfflineEngine } from "@/api/offlineEngine";
+import { askAssistant } from "@/api/assistant";
 import {
   Sparkles,
   X,
@@ -33,9 +31,9 @@ export default function HagonAssistantDrawer({ isOpen, onClose }: Props) {
     {
       id: "m-0",
       sender: "assistant",
-      text: "Hagon Operational Operator active. I have real-time access to your till session, offline sync queue, stock movements, and today's sales. How can I assist your shift?",
+      text: "Ask me for POS guidance, troubleshooting, or recommendations based on your store's live sales, inventory, and purchasing data.",
       timestamp: "Ready",
-      badge: "LIVE ERP ASSISTANT",
+      badge: "STORE INSIGHTS",
     },
   ]);
   const [thinking, setThinking] = useState(false);
@@ -56,56 +54,35 @@ export default function HagonAssistantDrawer({ isOpen, onClose }: Props) {
     setInput("");
     setThinking(true);
 
-    // Operational tool evaluation with real POS data
-    setTimeout(async () => {
-      const q = queryText.toLowerCase();
-      let answer = "";
-      let badge = "ANALYSIS";
-
-      const [sales, products] = await Promise.all([
-        DataService.getSales(),
-        DataService.getProducts(true),
-      ]);
-      const queueCounts = OfflineEngine.getPendingCount();
-      const activeTill = OfflineEngine.getActiveTill();
-
-      if (q.includes("today") || q.includes("sales") || q.includes("revenue") || q.includes("how much")) {
-        const todayStr = new Date().toDateString();
-        const todays = sales.filter((s) => new Date(s.created_at).toDateString() === todayStr && s.status === "completed");
-        const total = todays.reduce((sum, s) => sum + s.total_cents, 0);
-        answer = `Today's gross revenue stands at ${formatMoney(total)} across ${todays.length} completed transactions. Cashier checkout throughput is normal.`;
-        badge = "SALES REPORT";
-      } else if (q.includes("stock") || q.includes("low") || q.includes("reorder") || q.includes("empty")) {
-        const low = products.filter((p) => p.active && p.stock_qty <= p.reorder_level);
-        const out = products.filter((p) => p.active && p.stock_qty <= 0);
-        answer = `Inventory audit: ${low.length} product(s) are at or below reorder threshold. ${out.length} items are completely out of stock. Immediate replenishment recommended for: ${low.slice(0, 3).map((p) => p.name).join(", ")}.`;
-        badge = "STOCK AUDIT";
-      } else if (q.includes("sync") || q.includes("offline") || q.includes("queue") || q.includes("pending")) {
-        answer = `Offline Queue Status: Terminal has ${queueCounts.total} pending record(s) queued for synchronization (${queueCounts.sales} sales, ${queueCounts.grns} GRNs). Local sequence integrity: Verified.`;
-        badge = "SYNC ENGINE";
-      } else if (q.includes("till") || q.includes("cash") || q.includes("variance") || q.includes("drawer")) {
-        if (!activeTill) {
-          answer = "The Cash Register is currently CLOSED. Please open a till session with an opening cash float to begin recording drawer cash sales.";
-        } else {
-          answer = `Current Till Session: Opened by ${activeTill.cashier_name} with float ${formatMoney(activeTill.opening_float_cents)}. Cash Sales: ${formatMoney(activeTill.cash_sales_cents)}. Expected Drawer Cash: ${formatMoney(activeTill.expected_cash_cents)}.`;
-        }
-        badge = "TILL RECONCILIATION";
-      } else {
-        answer = `Operational Overview: We are tracking ${products.length} catalog items and ${sales.length} historical invoices. Device ID: ${OfflineEngine.getDeviceId()} (Terminal ${OfflineEngine.getTerminalId()}). You can ask me to analyze today's sales, check low stock, or audit the offline GRN queue.`;
-        badge = "OPERATIONS";
-      }
-
-      const aiMsg: Message = {
+    try {
+      const history = messages
+        .filter((message) => message.id !== "m-0")
+        .slice(-6)
+        .map((message) => ({
+          role: message.sender,
+          content: message.text,
+        }));
+      const answer = await askAssistant(queryText, history);
+      setMessages((prev) => [...prev, {
         id: `ai-${Date.now()}`,
         sender: "assistant",
         text: answer,
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-        badge,
-      };
-
-      setMessages((prev) => [...prev, aiMsg]);
+        badge: "POS ADVISOR",
+      }]);
+    } catch (error) {
+      const responseMessage = (error as { response?: { data?: { error?: string } }; message?: string })
+        .response?.data?.error || (error as Error).message;
+      setMessages((prev) => [...prev, {
+        id: `ai-error-${Date.now()}`,
+        sender: "assistant",
+        text: responseMessage || "I couldn't reach the POS assistant. Check that the server and AI configuration are available, then try again.",
+        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        badge: "UNAVAILABLE",
+      }]);
+    } finally {
       setThinking(false);
-    }, 450);
+    }
   };
 
   return (
@@ -119,7 +96,7 @@ export default function HagonAssistantDrawer({ isOpen, onClose }: Props) {
             </div>
             <div>
               <div style={styles.title}>Hagon AI Operator</div>
-              <div style={styles.subtitle}>POS &amp; ERP Operational Intelligence</div>
+              <div style={styles.subtitle}>POS advice grounded in live store data</div>
             </div>
           </div>
           <button style={styles.closeBtn} onClick={onClose}>
@@ -145,14 +122,14 @@ export default function HagonAssistantDrawer({ isOpen, onClose }: Props) {
           </button>
           <button
             style={styles.chip}
-            onClick={() => handleQuery("Show offline queue and pending GRNs")}
+            onClick={() => handleQuery("How should I prioritize inventory replenishment?")}
           >
             <RotateCw size={12} color="#3b82f6" />
-            <span>Offline Sync</span>
+            <span>Replenishment Advice</span>
           </button>
           <button
             style={styles.chip}
-            onClick={() => handleQuery("Check cash drawer expected cash")}
+            onClick={() => handleQuery("How do I resolve a cash drawer variance?")}
           >
             <Coins size={12} color="#10b981" />
             <span>Cash Till Status</span>
@@ -195,7 +172,7 @@ export default function HagonAssistantDrawer({ isOpen, onClose }: Props) {
                 <Bot size={14} color="#dc2626" />
               </div>
               <div style={{ ...styles.msgBubble, ...styles.msgBubbleAssistant }}>
-                <span style={{ fontSize: 12, color: "#a1a1aa" }}>Querying POS ledger &amp; inventory...</span>
+                <span style={{ fontSize: 12, color: "#a1a1aa" }}>Reviewing your store data...</span>
               </div>
             </div>
           )}
@@ -211,11 +188,13 @@ export default function HagonAssistantDrawer({ isOpen, onClose }: Props) {
         >
           <input
             style={styles.inputField}
-            placeholder="Ask about revenue, low stock, sync queue, or till cash..."
+            placeholder="Ask anything about the POS or your store..."
+            maxLength={2000}
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            disabled={thinking}
           />
-          <button style={styles.sendBtn} type="submit" disabled={!input.trim()}>
+          <button style={styles.sendBtn} type="submit" disabled={!input.trim() || thinking}>
             <Send size={15} color="#fff" />
           </button>
         </form>

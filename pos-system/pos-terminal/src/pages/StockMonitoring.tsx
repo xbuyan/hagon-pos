@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from "react";
+import { isAxiosError } from "axios";
 import { Category, Product } from "@/types";
 import { DataService } from "@/api/dataService";
 import { formatMoney } from "@/hooks/money";
 import ProductModal from "@/components/ProductModal";
 import StockAdjustmentModal from "@/components/StockAdjustmentModal";
 import CategoryModal from "@/components/CategoryModal";
+import { useAuthStore } from "@/store/authStore";
 import {
   Boxes,
   Plus,
@@ -17,10 +19,21 @@ import {
   PackageX,
 } from "lucide-react";
 
+function getErrorMessage(error: unknown): string {
+  if (isAxiosError<{ error?: string }>(error)) {
+    return error.response?.data?.error || error.message;
+  }
+  return error instanceof Error ? error.message : "Unable to save the stock change.";
+}
+
 export default function StockMonitoring() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const user = useAuthStore((state) => state.user);
+  const canManageCatalog = user?.role === "admin";
+  const canAdjustStock = ["admin", "manager", "storekeeper"].includes(user?.role || "");
 
   // Filters
   const [search, setSearch] = useState("");
@@ -40,13 +53,16 @@ export default function StockMonitoring() {
 
   async function loadData() {
     setLoading(true);
-    const [pList, cList] = await Promise.all([
-      DataService.getProducts(true), // all including inactive
-      DataService.getCategories(),
-    ]);
-    setProducts(pList);
-    setCategories(cList);
-    setLoading(false);
+    try {
+      const [pList, cList] = await Promise.all([
+        DataService.getProducts(true),
+        DataService.getCategories(),
+      ]);
+      setProducts(pList);
+      setCategories(cList);
+    } finally {
+      setLoading(false);
+    }
   }
 
   // Stock KPI calculations
@@ -66,20 +82,31 @@ export default function StockMonitoring() {
 
   // Handlers
   const handleSaveProduct = async (data: Omit<Product, "id">, id?: string) => {
-    if (id) {
-      await DataService.updateProduct(id, data);
-    } else {
-      await DataService.createProduct(data);
+    setActionError(null);
+    try {
+      if (id) {
+        await DataService.updateProduct(id, data);
+      } else {
+        await DataService.createProduct(data);
+      }
+      await loadData();
+    } catch (error) {
+      setActionError(getErrorMessage(error));
+      throw error;
     }
-    loadData();
   };
 
   const handleDeactivate = async (id: string, name: string) => {
     if (!confirm(`Are you sure you want to deactivate "${name}"? It will be hidden from the cashier checkout screen.`)) {
       return;
     }
-    await DataService.deactivateProduct(id);
-    loadData();
+    setActionError(null);
+    try {
+      await DataService.deactivateProduct(id);
+      await loadData();
+    } catch (error) {
+      setActionError(getErrorMessage(error));
+    }
   };
 
   const handleAdjustStock = async (
@@ -87,13 +114,25 @@ export default function StockMonitoring() {
     delta: number,
     reason: "restock" | "adjustment"
   ) => {
-    await DataService.adjustStock(productId, delta, reason);
-    loadData();
+    setActionError(null);
+    try {
+      await DataService.adjustStock(productId, delta, reason);
+      await loadData();
+    } catch (error) {
+      setActionError(getErrorMessage(error));
+      throw error;
+    }
   };
 
   const handleCreateCategory = async (name: string) => {
-    await DataService.createCategory(name);
-    loadData();
+    setActionError(null);
+    try {
+      await DataService.createCategory(name);
+      await loadData();
+    } catch (error) {
+      setActionError(getErrorMessage(error));
+      throw error;
+    }
   };
 
   // Filtered list
@@ -130,17 +169,16 @@ export default function StockMonitoring() {
             Live stock audits, valuation analysis, reorder alerts, and catalog management
           </div>
         </div>
-
         <div style={styles.headerActions}>
-          <button
+          {canManageCatalog && <button
             style={styles.btnSecondary}
             onClick={() => setShowCategoryModal(true)}
           >
             <Tag size={15} />
             <span>Categories</span>
-          </button>
+          </button>}
 
-          <button
+          {canAdjustStock && <button
             style={styles.btnSecondary}
             onClick={() => {
               setAdjustProductId(undefined);
@@ -149,9 +187,9 @@ export default function StockMonitoring() {
           >
             <Layers size={15} />
             <span>Adjust Stock</span>
-          </button>
+          </button>}
 
-          <button
+          {canManageCatalog && <button
             style={styles.btnPrimary}
             onClick={() => {
               setEditingProduct(null);
@@ -160,9 +198,14 @@ export default function StockMonitoring() {
           >
             <Plus size={16} />
             <span>Add Product</span>
-          </button>
+          </button>}
         </div>
       </div>
+      {actionError && (
+        <div role="alert" style={styles.actionError}>
+          {actionError}
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div style={styles.kpiGrid}>
@@ -394,7 +437,7 @@ export default function StockMonitoring() {
 
                     <td style={{ ...styles.td, textAlign: "right" }}>
                       <div style={styles.actionRow}>
-                        <button
+                        {canAdjustStock && <button
                           style={styles.actionBtnStock}
                           onClick={() => {
                             setAdjustProductId(p.id);
@@ -404,9 +447,9 @@ export default function StockMonitoring() {
                         >
                           <Layers size={13} />
                           <span>Restock</span>
-                        </button>
+                        </button>}
 
-                        <button
+                        {canManageCatalog && <button
                           style={styles.actionBtnEdit}
                           onClick={() => {
                             setEditingProduct(p);
@@ -415,9 +458,9 @@ export default function StockMonitoring() {
                           title="Edit Product"
                         >
                           <Edit size={14} />
-                        </button>
+                        </button>}
 
-                        {p.active && (
+                        {canManageCatalog && p.active && (
                           <button
                             style={styles.actionBtnDeact}
                             onClick={() => handleDeactivate(p.id, p.name)}
@@ -526,6 +569,15 @@ const styles: Record<string, React.CSSProperties> = {
     display: "grid",
     gridTemplateColumns: "repeat(4, 1fr)",
     gap: 16,
+  },
+  actionError: {
+    margin: "0 0 16px",
+    padding: "10px 12px",
+    color: "#fecaca",
+    background: "rgba(220, 38, 38, 0.12)",
+    border: "1px solid rgba(220, 38, 38, 0.35)",
+    borderRadius: 6,
+    fontSize: 13,
   },
   kpiCard: {
     backgroundColor: "#121215",

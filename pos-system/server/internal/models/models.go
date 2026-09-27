@@ -86,12 +86,15 @@ type PaymentInput struct {
 }
 
 type CreateSaleRequest struct {
-    Items   []SaleItemInput `json:"items" binding:"required,min=1"`
-    Payments []PaymentInput `json:"payments" binding:"required,min=1"`
-
-    DiscountCents       int64  `json:"discount_cents"`
-    TaxCents            int64  `json:"tax_cents"`
-    AmountTenderedCents *int64 `json:"amount_tendered_cents"`
+	Items               []SaleItemInput `json:"items" binding:"required,min=1"`
+	Payments            []PaymentInput  `json:"payments" binding:"required,min=1"`
+	TerminalID          string          `json:"terminal_id"`
+	DiscountCents       int64           `json:"discount_cents"`
+	TaxCents            int64           `json:"tax_cents"`
+	AmountTenderedCents *int64          `json:"amount_tendered_cents"`
+	CustomerName        string          `json:"customer_name"`
+	CustomerPhone       string          `json:"customer_phone"`
+	Notes               string          `json:"notes"`
 }
 
 type SaleItemInput struct {
@@ -129,6 +132,9 @@ type Sale struct {
 	TaxCents            int64      `json:"tax_cents"`
 	TotalCents          int64      `json:"total_cents"`
 	PaymentMethod       string     `json:"payment_method"` // main/first method
+	CustomerName        string     `json:"customer_name,omitempty"`
+	CustomerPhone       string     `json:"customer_phone,omitempty"`
+	Notes               string     `json:"notes,omitempty"`
 	AmountTenderedCents *int64     `json:"amount_tendered_cents,omitempty"`
 	ChangeCents         *int64     `json:"change_cents,omitempty"`
 	Status              string     `json:"status"` // completed, voided, refunded

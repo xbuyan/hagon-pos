@@ -1,6 +1,7 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap');
 
 :root {
+  color-scheme: dark;
   /* HAGON RED & BLACK CORE PALETTE */
   --hagon-bg: #09090b;
   --hagon-surface-0: #0d0d10;
@@ -30,6 +31,97 @@
 
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --hagon-bg: #f1f5f9;
+  --hagon-surface-0: #ffffff;
+  --hagon-surface-1: #f8fafc;
+  --hagon-surface-2: #f1f5f9;
+  --hagon-surface-3: #e2e8f0;
+  --hagon-border: #cbd5e1;
+  --hagon-border-strong: #94a3b8;
+  --hagon-text-pure: #0f172a;
+  --hagon-text-main: #1e293b;
+  --hagon-text-muted: #475569;
+  --hagon-text-dark: #64748b;
+}
+
+:root[data-theme="light"] body {
+  background-color: var(--hagon-bg);
+  color: var(--hagon-text-main);
+}
+
+:root[data-theme="light"] h1,
+:root[data-theme="light"] h2,
+:root[data-theme="light"] h3,
+:root[data-theme="light"] h4,
+:root[data-theme="light"] h5,
+:root[data-theme="light"] h6 {
+  color: var(--hagon-text-pure);
+}
+
+:root[data-theme="light"] [style*="#09090b"],
+:root[data-theme="light"] [style*="#0d0d10"],
+:root[data-theme="light"] [style*="#111114"],
+:root[data-theme="light"] [style*="#121215"],
+:root[data-theme="light"] [style*="#141417"],
+:root[data-theme="light"] [style*="#16161a"],
+:root[data-theme="light"] [style*="#18181b"],
+:root[data-theme="light"] [style*="#1a1a1e"],
+:root[data-theme="light"] [style*="#1f1f23"],
+:root[data-theme="light"] [style*="#242429"],
+:root[data-theme="light"] [style*="rgb(9, 9, 11)"],
+:root[data-theme="light"] [style*="rgb(13, 13, 16)"],
+:root[data-theme="light"] [style*="rgb(17, 17, 20)"],
+:root[data-theme="light"] [style*="rgb(18, 18, 21)"],
+:root[data-theme="light"] [style*="rgb(20, 20, 23)"],
+:root[data-theme="light"] [style*="rgb(22, 22, 26)"],
+:root[data-theme="light"] [style*="rgb(24, 24, 27)"],
+:root[data-theme="light"] [style*="rgb(26, 26, 30)"],
+:root[data-theme="light"] [style*="rgb(31, 31, 35)"],
+:root[data-theme="light"] [style*="rgb(36, 36, 41)"] {
+  background-color: #f8fafc !important;
+  background-image: none !important;
+  border-color: #cbd5e1 !important;
+  color: #1e293b !important;
+}
+
+:root[data-theme="light"] [style*="#f4f4f5"],
+:root[data-theme="light"] [style*="#e4e4e7"],
+:root[data-theme="light"] [style*="#d4d4d8"],
+:root[data-theme="light"] [style*="#a1a1aa"],
+:root[data-theme="light"] [style*="#71717a"],
+:root[data-theme="light"] [style*="rgb(244, 244, 245)"],
+:root[data-theme="light"] [style*="rgb(228, 228, 231)"],
+:root[data-theme="light"] [style*="rgb(212, 212, 216)"],
+:root[data-theme="light"] [style*="rgb(161, 161, 170)"],
+:root[data-theme="light"] [style*="rgb(113, 113, 122)"] {
+  color: #334155 !important;
+}
+
+:root[data-theme="light"] [style*="#ffffff"]:not([style*="#dc2626"]):not([style*="#ef4444"]),
+:root[data-theme="light"] [style*="#fff"]:not([style*="#dc2626"]):not([style*="#ef4444"]),
+:root[data-theme="light"] [style*="rgb(255, 255, 255)"]:not([style*="220, 38, 38"]) {
+  color: #1e293b !important;
+}
+
+.assistant-fab {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 1200;
+  width: 54px;
+  height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #dc2626;
+  color: #fff;
+  border: 1px solid #f87171;
+  box-shadow: 0 8px 24px rgba(220, 38, 38, 0.35);
 }
 
 * {
@@ -101,6 +193,58 @@ button:active {
   animation: modalFadeIn 0.15s ease-out;
 }
 
+.stock-notifications {
+  position: fixed;
+  top: 76px;
+  right: 20px;
+  z-index: 1500;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(380px, calc(100vw - 32px));
+}
+
+.stock-notification {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  color: #f4f4f5;
+  background: #18181b;
+  border: 1px solid #3f3f46;
+  border-left: 3px solid #10b981;
+  border-radius: 8px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35);
+}
+
+.stock-notification-icon {
+  color: #34d399;
+  padding-top: 2px;
+}
+
+.stock-notification-message {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.stock-notification-message strong {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #a7f3d0;
+  font-size: 11px;
+}
+
+.stock-notification-dismiss {
+  display: flex;
+  padding: 2px;
+  color: #a1a1aa;
+  background: transparent;
+}
+
 @keyframes modalFadeIn {
   from { opacity: 0; transform: scale(0.97); }
   to { opacity: 1; transform: scale(1); }
@@ -127,7 +271,7 @@ button:active {
     width: 76mm !important;
     max-width: 76mm !important;
     margin: 0 auto !important;
-    padding: 2mm 0 !important;
+    padding: 4mm 3mm !important;
     font-family: 'JetBrains Mono', monospace !important;
     font-size: 11px !important;
     line-height: 1.25 !important;

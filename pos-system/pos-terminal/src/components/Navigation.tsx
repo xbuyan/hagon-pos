@@ -3,8 +3,9 @@ import { Link, useLocation } from "react-router-dom";
 import { useAuthStore } from "@/store/authStore";
 import { DataService } from "@/api/dataService";
 import { OfflineEngine } from "@/api/offlineEngine";
-import { Role, Store } from "@/types";
-import HagonAssistantDrawer from "./HagonAssistantDrawer";
+import StockChangeNotifications from "./StockChangeNotifications";
+import { ROUTE_ALLOWED_ROLES } from "@/auth/roleAccess";
+import { useThemeStore } from "@/store/themeStore";
 import {
   ShoppingCart,
   LayoutDashboard,
@@ -16,10 +17,6 @@ import {
   LogOut,
   Store as StoreIcon,
   ShieldCheck,
-  CheckCircle2,
-  AlertCircle,
-  ChevronDown,
-  Sparkles,
   ArrowDownLeft,
   CircleDollarSign,
   UserCheck,
@@ -27,6 +24,8 @@ import {
   Wifi,
   WifiOff,
   Flame,
+  Sun,
+  Moon,
 } from "lucide-react";
 
 interface Props {
@@ -35,110 +34,102 @@ interface Props {
 
 export default function Navigation({ children }: Props) {
   const location = useLocation();
-  const { user, logout, switchUser } = useAuthStore();
-  const [stores, setStores] = useState<Store[]>([]);
-  const [currentStore, setCurrentStore] = useState<Store | null>(null);
+  const { user, logout } = useAuthStore();
   const [apiOnline, setApiOnline] = useState<boolean | null>(null);
-  const [showRoleMenu, setShowRoleMenu] = useState(false);
-  const [showStoreMenu, setShowStoreMenu] = useState(false);
-  const [showAssistant, setShowAssistant] = useState(false);
   const [offlinePendingCount, setOfflinePendingCount] = useState(0);
+  const theme = useThemeStore((state) => state.theme);
+  const toggleTheme = useThemeStore((state) => state.toggleTheme);
 
   useEffect(() => {
     async function init() {
       const isHealthy = await DataService.checkHealth();
       setApiOnline(isHealthy);
-      const storeList = await DataService.getStores();
-      setStores(storeList);
-      if (storeList.length > 0) {
-        const found = storeList.find((s) => s.id === user?.store_id) || storeList[0];
-        setCurrentStore(found);
-      }
-      setOfflinePendingCount(OfflineEngine.getPendingQueue().length);
+      setOfflinePendingCount(OfflineEngine.getPendingCount().total);
     }
     init();
 
     const interval = setInterval(() => {
-      setOfflinePendingCount(OfflineEngine.getPendingQueue().length);
-    }, 4000);
+      setOfflinePendingCount(OfflineEngine.getPendingCount().total);
+      void DataService.checkHealth().then(setApiOnline);
+    }, 10000);
     return () => clearInterval(interval);
-  }, [user?.store_id]);
+  }, []);
 
   const navItems = [
     {
-      path: "/",
+      path: "/pos",
       label: "POS Till",
       icon: ShoppingCart,
-      allowedRoles: ["admin", "manager", "cashier"],
+      allowedRoles: ROUTE_ALLOWED_ROLES["/pos"],
       badge: "LIVE TILL",
     },
     {
       path: "/dashboard",
       label: "Dashboard",
       icon: LayoutDashboard,
-      allowedRoles: ["admin", "manager"],
+      allowedRoles: ROUTE_ALLOWED_ROLES["/dashboard"],
     },
     {
       path: "/invoices",
       label: "Sales & Invoicing",
       icon: Receipt,
-      allowedRoles: ["admin", "manager", "cashier"],
+      allowedRoles: ROUTE_ALLOWED_ROLES["/invoices"],
     },
     {
       path: "/stock",
       label: "Stock Monitoring",
       icon: Boxes,
-      allowedRoles: ["admin", "manager", "storekeeper"],
+      allowedRoles: ROUTE_ALLOWED_ROLES["/stock"],
     },
     {
       path: "/grn",
       label: "GRN Inbound",
       icon: ArrowDownLeft,
-      allowedRoles: ["admin", "manager", "storekeeper"],
+      allowedRoles: ROUTE_ALLOWED_ROLES["/grn"],
       badge: "OFFLINE",
     },
     {
       path: "/register",
       label: "Cash Register",
       icon: CircleDollarSign,
-      allowedRoles: ["admin", "manager", "cashier"],
+      allowedRoles: ROUTE_ALLOWED_ROLES["/register"],
     },
     {
       path: "/customers",
       label: "Customers & CRM",
       icon: UserCheck,
-      allowedRoles: ["admin", "manager", "cashier"],
+      allowedRoles: ROUTE_ALLOWED_ROLES["/customers"],
     },
     {
       path: "/reconciliation",
       label: "Reconciliation & Sync",
       icon: Scale,
-      allowedRoles: ["admin", "manager"],
+      allowedRoles: ROUTE_ALLOWED_ROLES["/reconciliation"],
       badge: offlinePendingCount > 0 ? `${offlinePendingCount} PENDING` : undefined,
     },
     {
       path: "/procurement",
       label: "Procurement & LPO",
       icon: Truck,
-      allowedRoles: ["admin", "manager", "procurement"],
+      allowedRoles: ROUTE_ALLOWED_ROLES["/procurement"],
     },
     {
       path: "/reports",
       label: "Reports & Financials",
       icon: BarChart3,
-      allowedRoles: ["admin", "manager"],
+      allowedRoles: ROUTE_ALLOWED_ROLES["/reports"],
     },
     {
       path: "/managers",
       label: "Staff & RBAC Admin",
       icon: Users,
-      allowedRoles: ["admin"],
+      allowedRoles: ROUTE_ALLOWED_ROLES["/managers"],
     },
   ];
 
-  const userRole = (user?.role || "cashier") as Role;
+  const userRole = user?.role;
   const filteredNav = navItems.filter((item) =>
-    item.allowedRoles.includes(userRole)
+    userRole ? item.allowedRoles.includes(userRole) : false
   );
 
   return (
@@ -153,42 +144,15 @@ export default function Navigation({ children }: Props) {
             <div style={styles.brandTitle}>
               HAGON <span style={{ color: "#ef4444" }}>POS</span>
             </div>
-            <div style={styles.brandSubtitle}>ENTERPRISE RETAIL OS • OFFLINE FIRST</div>
+            <div style={styles.brandSubtitle}>POINT OF SALE</div>
           </div>
         </div>
 
-        {/* Center: Branch Selector & Connectivity Engine */}
+        {/* Store and API status */}
         <div style={styles.centerGroup}>
           <div style={styles.storeBadgeWrap}>
-            <button
-              style={styles.dropdownTrigger}
-              onClick={() => setShowStoreMenu(!showStoreMenu)}
-            >
-              <StoreIcon size={14} color="#ef4444" />
-              <span>{currentStore ? currentStore.name : "Main Store"}</span>
-              <ChevronDown size={14} color="#71717a" />
-            </button>
-            {showStoreMenu && (
-              <div style={styles.dropdownMenu}>
-                <div style={styles.dropdownHeader}>Select Store Branch</div>
-                {stores.map((s) => (
-                  <button
-                    key={s.id}
-                    style={{
-                      ...styles.dropdownItem,
-                      ...(s.id === currentStore?.id ? styles.dropdownItemActive : {}),
-                    }}
-                    onClick={() => {
-                      setCurrentStore(s);
-                      setShowStoreMenu(false);
-                    }}
-                  >
-                    <span>{s.name}</span>
-                    <span style={styles.dropdownItemSub}>{s.location}</span>
-                  </button>
-                ))}
-              </div>
-            )}
+            <StoreIcon size={14} color="#ef4444" />
+            <span>{user?.store_name || "Store not assigned"}</span>
           </div>
 
           {/* Connection status indicator */}
@@ -197,81 +161,42 @@ export default function Navigation({ children }: Props) {
               ...styles.statusTag,
               ...(apiOnline ? styles.statusOnline : styles.statusOffline),
             }}
-            title={apiOnline ? "Connected to PostgreSQL / Go Engine" : "Offline / Standalone Active"}
+            title={apiOnline ? "Go API is responding" : "Go API is unreachable"}
           >
             {apiOnline ? (
               <>
                 <Wifi size={13} color="#22c55e" />
-                <span>ONLINE BACKEND</span>
+                <span>API ONLINE</span>
               </>
             ) : (
               <>
                 <WifiOff size={13} color="#ef4444" />
-                <span>OFFLINE LOCAL-FIRST</span>
+                <span>API OFFLINE</span>
               </>
             )}
           </div>
 
-          {/* AI Operator Trigger Button */}
-          <button
-            style={styles.aiButton}
-            onClick={() => setShowAssistant(true)}
-            title="Open Hagon Operational AI Assistant"
-          >
-            <Sparkles size={14} color="#fca5a5" />
-            <span>AI OPERATOR</span>
-            <span style={styles.aiDot} />
-          </button>
         </div>
 
-        {/* Right side: Role Switch & Profile */}
+        {/* Authenticated user profile */}
         <div style={styles.userProfileGroup}>
-          <div style={styles.rolePickerWrap}>
-            <button
-              style={styles.roleBadgeBtn}
-              onClick={() => setShowRoleMenu(!showRoleMenu)}
-              title="Click to toggle RBAC role for testing"
-            >
-              <ShieldCheck size={13} color="#ef4444" />
-              <span style={styles.roleText}>{userRole.toUpperCase()}</span>
-              <ChevronDown size={12} color="#a1a1aa" />
-            </button>
-            {showRoleMenu && (
-              <div style={{ ...styles.dropdownMenu, right: 0 }}>
-                <div style={styles.dropdownHeader}>Switch Testing Role</div>
-                {(["admin", "manager", "cashier", "procurement"] as Role[]).map((r) => (
-                  <button
-                    key={r}
-                    style={{
-                      ...styles.dropdownItem,
-                      ...(r === userRole ? styles.dropdownItemActive : {}),
-                    }}
-                    onClick={() => {
-                      switchUser(r);
-                      setShowRoleMenu(false);
-                    }}
-                  >
-                    <span style={{ textTransform: "capitalize", fontWeight: 700, color: "#f4f4f5" }}>
-                      {r}
-                    </span>
-                    <span style={styles.dropdownItemSub}>
-                      {r === "admin"
-                        ? "Full root system access"
-                        : r === "manager"
-                        ? "Sales, stock & reconciliation"
-                        : r === "cashier"
-                        ? "Cashier till & customer receipt"
-                        : "Procurement & LPO intake"}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
+          <button
+            type="button"
+            style={styles.themeToggle}
+            onClick={toggleTheme}
+            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+            title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+          >
+            {theme === "dark" ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
+          <div style={styles.roleBadge}>
+            <ShieldCheck size={13} color="#ef4444" />
+            <span style={styles.roleText}>{userRole?.toUpperCase() || "UNKNOWN"}</span>
           </div>
 
           <div style={styles.userInfo}>
-            <span style={styles.userName}>{user?.name || "Terminal Cashier"}</span>
-            <span style={styles.userEmail}>{user?.email || "cashier@hagon.ke"}</span>
+            <span style={styles.userName}>{user?.name || "User"}</span>
+            <span style={styles.userEmail}>{user?.email || ""}</span>
           </div>
 
           <button style={styles.logoutBtn} onClick={logout} title="Sign Out">
@@ -287,9 +212,8 @@ export default function Navigation({ children }: Props) {
             {filteredNav.map((item) => {
               const Icon = item.icon;
               const isActive =
-                item.path === "/"
-                  ? location.pathname === "/"
-                  : location.pathname.startsWith(item.path);
+                location.pathname === item.path ||
+                (item.path !== "/pos" && location.pathname.startsWith(item.path));
 
               return (
                 <Link
@@ -327,11 +251,9 @@ export default function Navigation({ children }: Props) {
 
           <div style={styles.sidebarFooter}>
             <div style={styles.quickStatCard}>
-              <div style={styles.quickStatLabel}>TERMINAL ID</div>
-              <div style={styles.quickStatValue}>DEVICE-01 • LOCAL FIRST</div>
-              <div style={styles.quickStatSub}>
-                IDEMPOTENCY LOCK: <span style={{ color: "#22c55e" }}>ACTIVE</span>
-              </div>
+              <div style={styles.quickStatLabel}>SESSION</div>
+              <div style={styles.quickStatValue}>{user?.name || "Signed out"}</div>
+              <div style={styles.quickStatSub}>{user?.store_name || "Store not assigned"}</div>
             </div>
           </div>
         </aside>
@@ -340,11 +262,7 @@ export default function Navigation({ children }: Props) {
         <main style={styles.contentArea}>{children}</main>
       </div>
 
-      {/* Hagon Operational AI Assistant Slide-Out Drawer */}
-      <HagonAssistantDrawer
-        isOpen={showAssistant}
-        onClose={() => setShowAssistant(false)}
-      />
+      <StockChangeNotifications />
     </div>
   );
 }
@@ -404,9 +322,6 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 12,
   },
   storeBadgeWrap: {
-    position: "relative",
-  },
-  dropdownTrigger: {
     display: "flex",
     alignItems: "center",
     gap: 8,
@@ -417,7 +332,7 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: 6,
     fontSize: 12.5,
     fontWeight: 600,
-    cursor: "pointer",
+    whiteSpace: "nowrap",
   },
   dropdownMenu: {
     position: "absolute",
@@ -483,36 +398,12 @@ const styles: Record<string, React.CSSProperties> = {
     color: "#f87171",
     borderColor: "rgba(239, 68, 68, 0.3)",
   },
-  aiButton: {
-    display: "flex",
-    alignItems: "center",
-    gap: 6,
-    background: "linear-gradient(135deg, rgba(220, 38, 38, 0.25), rgba(153, 27, 27, 0.2))",
-    border: "1px solid #ef4444",
-    color: "#fca5a5",
-    padding: "5px 11px",
-    borderRadius: 6,
-    fontSize: 11,
-    fontWeight: 800,
-    letterSpacing: "0.05em",
-    cursor: "pointer",
-  },
-  aiDot: {
-    width: 6,
-    height: 6,
-    borderRadius: "50%",
-    backgroundColor: "#ef4444",
-    boxShadow: "0 0 6px #ef4444",
-  },
   userProfileGroup: {
     display: "flex",
     alignItems: "center",
     gap: 12,
   },
-  rolePickerWrap: {
-    position: "relative",
-  },
-  roleBadgeBtn: {
+  roleBadge: {
     display: "flex",
     alignItems: "center",
     gap: 6,
@@ -520,6 +411,17 @@ const styles: Record<string, React.CSSProperties> = {
     border: "1px solid #27272a",
     padding: "5px 10px",
     borderRadius: 6,
+  },
+  themeToggle: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    width: 34,
+    height: 34,
+    borderRadius: 6,
+    background: "#18181b",
+    color: "#f4f4f5",
+    border: "1px solid #27272a",
     cursor: "pointer",
   },
   roleText: {

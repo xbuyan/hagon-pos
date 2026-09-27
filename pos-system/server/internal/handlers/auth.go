@@ -5,14 +5,14 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"pos-server/internal/db"
 
 	"pos-server/internal/models"
 	"pos-server/internal/utils"
 )
 
 type AuthHandler struct {
-	DB *pgxpool.Pool
+	DB *db.DB
 }
 
 type loginRequest struct {
@@ -32,6 +32,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	}
 
 	var user models.User
+	var storeID, storeName string
 
 	// Current schema:
 	// users(id, name, email, password_hash, role, active, ...)
@@ -39,14 +40,17 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		context.Background(),
 		`
 		SELECT
-			id,
-			name,
-			email,
-			password_hash,
-			role,
-			active
-		FROM users
-		WHERE email = $1
+			u.id,
+			u.name,
+			u.email,
+			u.password_hash,
+			u.role,
+			u.active,
+			COALESCE(u.store_id, ''),
+			COALESCE(s.name, '')
+		FROM users u
+		LEFT JOIN stores s ON s.id = u.store_id
+		WHERE u.email = ?1
 		`,
 		req.Email,
 	).Scan(
@@ -56,6 +60,8 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		&user.PasswordHash,
 		&user.RoleName,
 		&user.Active,
+		&storeID,
+		&storeName,
 	)
 
 	if err != nil {
@@ -97,11 +103,13 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"token": token,
 		"user": gin.H{
-			"id":     user.ID,
-			"name":   user.Name,
-			"email":  user.Email,
-			"role":   user.RoleName,
-			"active": user.Active,
+			"id":         user.ID,
+			"name":       user.Name,
+			"email":      user.Email,
+			"role":       user.RoleName,
+			"active":     user.Active,
+			"store_id":   storeID,
+			"store_name": storeName,
 		},
 	})
 }
@@ -117,18 +125,22 @@ func (h *AuthHandler) Me(c *gin.Context) {
 	}
 
 	var user models.User
+	var storeID, storeName string
 
 	err := h.DB.QueryRow(
 		context.Background(),
 		`
 		SELECT
-			id,
-			name,
-			email,
-			role,
-			active
-		FROM users
-		WHERE id = $1
+			u.id,
+			u.name,
+			u.email,
+			u.role,
+			u.active,
+			COALESCE(u.store_id, ''),
+			COALESCE(s.name, '')
+		FROM users u
+		LEFT JOIN stores s ON s.id = u.store_id
+		WHERE u.id = ?1
 		`,
 		userID,
 	).Scan(
@@ -137,6 +149,8 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		&user.Email,
 		&user.RoleName,
 		&user.Active,
+		&storeID,
+		&storeName,
 	)
 
 	if err != nil {
@@ -147,10 +161,12 @@ func (h *AuthHandler) Me(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"id":     user.ID,
-		"name":   user.Name,
-		"email":  user.Email,
-		"role":   user.RoleName,
-		"active": user.Active,
+		"id":         user.ID,
+		"name":       user.Name,
+		"email":      user.Email,
+		"role":       user.RoleName,
+		"active":     user.Active,
+		"store_id":   storeID,
+		"store_name": storeName,
 	})
 }

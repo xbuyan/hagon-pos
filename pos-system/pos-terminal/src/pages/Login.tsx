@@ -1,7 +1,8 @@
 import React, { FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuthStore } from "@/store/authStore";
-import { ShoppingCart, Lock, Mail, ShieldAlert, Sparkles } from "lucide-react";
+import { ROLE_HOME_PATH } from "@/auth/roleAccess";
+import { ShoppingCart, Lock, Mail, ShieldAlert } from "lucide-react";
 
 export default function Login() {
   const [email, setEmail] = useState("");
@@ -16,22 +17,14 @@ export default function Login() {
     setError(null);
     setLoading(true);
     try {
-      await login(email, password);
-      navigate("/");
+      const user = await login(email, password);
+      navigate(ROLE_HOME_PATH[user.role] || "/login", { replace: true });
     } catch (err: any) {
-      setError(
-        err.response?.data?.error ||
-          "Invalid email or password. You can also click one of the quick demo profiles below."
-      );
+      setError(err.response?.data?.error || "Unable to sign in. Check the server connection and your credentials.");
     } finally {
       setLoading(false);
     }
   }
-
-  const fillDemo = (demoEmail: string) => {
-    setEmail(demoEmail);
-    setPassword("changeme123");
-  };
 
   return (
     <div style={styles.wrap}>
@@ -87,36 +80,6 @@ export default function Login() {
           </button>
         </form>
 
-        {/* Demo Fast Login Pills */}
-        <div style={styles.demoSection}>
-          <div style={styles.demoLabel}>
-            <Sparkles size={13} color="#f59e0b" />
-            <span>Fast Demo Sign-In Profiles:</span>
-          </div>
-          <div style={styles.demoBtns}>
-            <button
-              type="button"
-              style={styles.demoBtn}
-              onClick={() => fillDemo("admin@example.com")}
-            >
-              Admin Owner
-            </button>
-            <button
-              type="button"
-              style={styles.demoBtn}
-              onClick={() => fillDemo("manager@example.com")}
-            >
-              Store Manager
-            </button>
-            <button
-              type="button"
-              style={styles.demoBtn}
-              onClick={() => fillDemo("cashier@example.com")}
-            >
-              Till Cashier
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   );
