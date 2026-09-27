@@ -88,6 +88,7 @@ type PaymentInput struct {
 type CreateSaleRequest struct {
 	Items               []SaleItemInput `json:"items" binding:"required,min=1"`
 	Payments            []PaymentInput  `json:"payments" binding:"required,min=1"`
+	TerminalID          string          `json:"terminal_id"`
 	DiscountCents       int64           `json:"discount_cents"`
 	TaxCents            int64           `json:"tax_cents"`
 	AmountTenderedCents *int64          `json:"amount_tendered_cents"`

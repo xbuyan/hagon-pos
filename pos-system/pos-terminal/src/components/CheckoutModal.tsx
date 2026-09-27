@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { formatMoney } from "@/hooks/money";
 import { PaymentMethod } from "@/types";
+import { getMpesaSTKStatus, startMpesaSTKPush } from "@/api/payments";
 import {
   Banknote,
   CreditCard,
@@ -15,6 +16,8 @@ import {
 
 interface Props {
   totalCents: number;
+  taxCents: number;
+  items: { product_id: string; quantity: number }[];
   initialCustomerName?: string;
   initialCustomerPhone?: string;
   onClose: () => void;
@@ -40,6 +43,8 @@ const QUICK_AMOUNTS = [10000, 20000, 50000, 100000, 200000]; // 100, 200, 500, 1
 
 export default function CheckoutModal({
   totalCents,
+  taxCents,
+  items,
   initialCustomerName = "",
   initialCustomerPhone = "",
   onClose,
@@ -49,6 +54,9 @@ export default function CheckoutModal({
   const [tenderedStr, setTenderedStr] = useState("");
   const [discountStr, setDiscountStr] = useState("");
   const [reference, setReference] = useState("");
+  const [mpesaPhone, setMpesaPhone] = useState(initialCustomerPhone);
+  const [mpesaTransactionId, setMpesaTransactionId] = useState<string | null>(null);
+  const [mpesaMessage, setMpesaMessage] = useState("");
   const [customerName, setCustomerName] = useState(initialCustomerName);
   const [customerPhone, setCustomerPhone] = useState(initialCustomerPhone);
   const [notes, setNotes] = useState("");
@@ -75,17 +83,73 @@ export default function CheckoutModal({
     }
 
     try {
+      let paymentReference = reference.trim() || undefined;
+      if (method === "mpesa") {
+        if (!mpesaPhone.trim()) {
+          throw new Error("Enter the customer's M-Pesa phone number.");
+        }
+        if (payableCents % 100 !== 0) {
+          throw new Error("M-Pesa STK Push requires a whole KES amount. Adjust the discount or use another payment method.");
+        }
+
+        let transactionId = mpesaTransactionId;
+        if (!transactionId) {
+          const response = await startMpesaSTKPush({
+            phone: mpesaPhone.trim(),
+            amount_cents: payableCents,
+            items,
+            discount_cents: discountCents,
+            tax_cents: taxCents,
+          });
+          transactionId = response.transaction_id;
+          setMpesaTransactionId(transactionId);
+          setMpesaMessage(response.message || "STK prompt sent. Confirm it on the customer's phone.");
+        }
+
+        const expiresAt = Date.now() + 120_000;
+        let paymentConfirmed = false;
+        while (Date.now() < expiresAt) {
+          await new Promise((resolve) => setTimeout(resolve, 2500));
+          const status = await getMpesaSTKStatus(transactionId);
+          if (status.status === "completed") {
+            paymentReference = transactionId;
+            paymentConfirmed = true;
+            setMpesaMessage(
+              status.receipt_number
+                ? `Payment confirmed · M-Pesa receipt ${status.receipt_number}`
+                : "M-Pesa payment confirmed."
+            );
+            break;
+          }
+          if (status.status === "failed") {
+            setMpesaTransactionId(null);
+            throw new Error(status.result_description || "M-Pesa payment was not completed.");
+          }
+          setMpesaMessage("Waiting for the customer to complete the M-Pesa prompt…");
+        }
+
+        if (!paymentConfirmed) {
+          setSubmitting(false);
+          setError("Still waiting for M-Pesa confirmation. Keep this checkout open and retry to check the same payment.");
+          return;
+        }
+      }
+
       await onConfirm({
         paymentMethod: method,
         amountTenderedCents: tenderedCents,
-        reference: reference.trim() || undefined,
+        reference: paymentReference,
         discountCents,
         customerName: customerName.trim() || undefined,
-        customerPhone: customerPhone.trim() || undefined,
+        customerPhone: (method === "mpesa" ? mpesaPhone : customerPhone).trim() || undefined,
         notes: notes.trim() || undefined,
       });
     } catch (err: any) {
-      setError(err?.response?.data?.error || "Transaction could not be completed.");
+      setError(
+        err?.response?.data?.error ||
+          err?.message ||
+          "Transaction could not be completed."
+      );
       setSubmitting(false);
     }
   }
@@ -98,7 +162,11 @@ export default function CheckoutModal({
             <h2 style={styles.title}>Complete Transaction</h2>
             <div style={styles.subtitle}>Select payment method and finalize checkout</div>
           </div>
-          <button style={styles.closeBtn} onClick={onClose} disabled={submitting}>
+          <button
+            style={styles.closeBtn}
+            onClick={onClose}
+            disabled={submitting || !!mpesaTransactionId}
+          >
             <X size={18} />
           </button>
         </div>
@@ -195,15 +263,22 @@ export default function CheckoutModal({
 
           {method === "mpesa" && (
             <div style={styles.methodDetail}>
-              <label style={styles.fieldLabel}>M-Pesa Transaction Code / Ref</label>
+              <label style={styles.fieldLabel}>Customer M-Pesa Phone Number</label>
               <input
                 style={styles.input}
-                placeholder="e.g. QHX892LK99"
-                value={reference}
-                onChange={(e) => setReference(e.target.value.toUpperCase())}
+                type="tel"
+                inputMode="tel"
+                placeholder="07xx xxx xxx"
+                value={mpesaPhone}
+                onChange={(e) => setMpesaPhone(e.target.value)}
                 autoFocus
               />
-              <span style={styles.helpText}>Customer prompt sent or verify till code</span>
+              <span style={styles.helpText}>
+                We will send a secure STK prompt and wait for server confirmation.
+              </span>
+              {mpesaMessage && (
+                <span role="status" style={styles.helpText}>{mpesaMessage}</span>
+              )}
             </div>
           )}
 
@@ -282,7 +357,11 @@ export default function CheckoutModal({
         </div>
 
         <div style={styles.footer}>
-          <button style={styles.cancelBtn} onClick={onClose} disabled={submitting}>
+          <button
+            style={styles.cancelBtn}
+            onClick={onClose}
+            disabled={submitting || !!mpesaTransactionId}
+          >
             Cancel
           </button>
           <button
@@ -290,7 +369,11 @@ export default function CheckoutModal({
             onClick={handleComplete}
             disabled={submitting}
           >
-            {submitting ? "Processing Sale..." : `Pay & Print Receipt (${formatMoney(payableCents)})`}
+            {submitting
+              ? method === "mpesa" ? "Waiting for M-Pesa..." : "Processing Sale..."
+              : method === "mpesa"
+              ? `Send STK Push (${formatMoney(payableCents)})`
+              : `Pay & Print Receipt (${formatMoney(payableCents)})`}
           </button>
         </div>
       </div>

@@ -1,59 +1,20 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { isAxiosError } from "axios";
 import { Customer } from "@/types";
 import { formatMoney } from "@/hooks/money";
+import { DataService } from "@/api/dataService";
+import { useAuthStore } from "@/store/authStore";
 import {
-  Users,
   UserPlus,
   Search,
   Star,
-  CreditCard,
-  Phone,
-  Mail,
-  Award,
   X,
 } from "lucide-react";
 
-const INITIAL_CUSTOMERS: Customer[] = [
-  {
-    id: "cust-1",
-    name: "Daniel Maina",
-    phone: "+254 712 345 678",
-    email: "daniel.maina@gmail.com",
-    loyalty_points: 450,
-    credit_limit_cents: 5000000, // 50,000 KES
-    balance_cents: 0,
-    vip_level: "gold",
-  },
-  {
-    id: "cust-2",
-    name: "Mercy Chebet",
-    phone: "+254 723 999 888",
-    email: "mercy.chebet@yahoo.com",
-    loyalty_points: 120,
-    credit_limit_cents: 2000000,
-    balance_cents: 145000,
-    vip_level: "silver",
-  },
-  {
-    id: "cust-3",
-    name: "John Mwangi",
-    phone: "+254 733 111 222",
-    loyalty_points: 890,
-    credit_limit_cents: 10000000,
-    balance_cents: 0,
-    vip_level: "vip",
-  },
-];
-
 export default function Customers() {
-  const [customers, setCustomers] = useState<Customer[]>(() => {
-    try {
-      const raw = localStorage.getItem("hagon_customers");
-      return raw ? JSON.parse(raw) : INITIAL_CUSTOMERS;
-    } catch {
-      return INITIAL_CUSTOMERS;
-    }
-  });
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const [search, setSearch] = useState("");
   const [showAddModal, setShowAddModal] = useState(false);
@@ -62,30 +23,40 @@ export default function Customers() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
-  const [creditLimitStr, setCreditLimitStr] = useState("10000");
+  const [creditLimitStr, setCreditLimitStr] = useState("0");
+  const role = useAuthStore((state) => state.user?.role);
+  const canSetCreditLimit = role === "admin" || role === "manager";
 
-  const handleSaveCustomer = (e: React.FormEvent) => {
+  useEffect(() => {
+    DataService.getCustomers()
+      .then(setCustomers)
+      .finally(() => setLoading(false));
+  }, []);
+
+  const handleSaveCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !phone.trim()) return;
 
-    const newCust: Customer = {
-      id: `cust-${Date.now()}`,
-      name: name.trim(),
-      phone: phone.trim(),
-      email: email.trim() || undefined,
-      loyalty_points: 50, // welcome bonus
-      credit_limit_cents: Math.round(parseFloat(creditLimitStr || "0") * 100),
-      balance_cents: 0,
-      vip_level: "regular",
-    };
-
-    const updated = [newCust, ...customers];
-    setCustomers(updated);
-    localStorage.setItem("hagon_customers", JSON.stringify(updated));
-    setShowAddModal(false);
-    setName("");
-    setPhone("");
-    setEmail("");
+    setError(null);
+    try {
+      const created = await DataService.createCustomer({
+        name: name.trim(),
+        phone: phone.trim(),
+        email: email.trim() || undefined,
+        credit_limit_cents: Math.max(0, Math.round((Number(creditLimitStr) || 0) * 100)),
+      });
+      setCustomers((current) => [created, ...current]);
+      setShowAddModal(false);
+      setName("");
+      setPhone("");
+      setEmail("");
+    } catch (err) {
+      setError(
+        isAxiosError<{ error?: string }>(err)
+          ? err.response?.data?.error || err.message
+          : "Unable to save the customer."
+      );
+    }
   };
 
   const filtered = customers.filter((c) => {
@@ -105,7 +76,7 @@ export default function Customers() {
         <div>
           <h1 style={styles.pageTitle}>Customer CRM &amp; Loyalty Rewards</h1>
           <div style={styles.pageSubtitle}>
-            Store credit limits, loyalty points, contact ledger, and VIP customer profiles
+            Store-scoped customer profiles, contact details, balances, and loyalty points
           </div>
         </div>
 
@@ -128,7 +99,7 @@ export default function Customers() {
           <div style={{ ...styles.kpiValue, color: "#f59e0b" }}>
             {customers.reduce((s, c) => s + c.loyalty_points, 0)} pts
           </div>
-          <div style={styles.kpiSub}>Redeemable at till checkout</div>
+          <div style={styles.kpiSub}>Points on file</div>
         </div>
 
         <div style={styles.kpiCard}>
@@ -136,7 +107,7 @@ export default function Customers() {
           <div style={{ ...styles.kpiValue, color: "#ef4444" }}>
             {formatMoney(customers.reduce((s, c) => s + c.balance_cents, 0))}
           </div>
-          <div style={styles.kpiSub}>Customer store credit due</div>
+          <div style={styles.kpiSub}>Outstanding balance</div>
         </div>
 
         <div style={styles.kpiCard}>
@@ -158,6 +129,7 @@ export default function Customers() {
           onChange={(e) => setSearch(e.target.value)}
         />
       </div>
+      {error && <div role="alert" style={styles.error}>{error}</div>}
 
       {/* Customers Table */}
       <div style={styles.tableCard}>
@@ -174,6 +146,14 @@ export default function Customers() {
             </tr>
           </thead>
           <tbody>
+            {loading && <tr><td style={styles.td} colSpan={7}>Loading customer records…</td></tr>}
+            {!loading && filtered.length === 0 && (
+              <tr>
+                <td style={styles.td} colSpan={7}>
+                  {customers.length === 0 ? "No customer records yet." : "No customers match your search."}
+                </td>
+              </tr>
+            )}
             {filtered.map((c) => (
               <tr key={c.id} style={styles.tableRow}>
                 <td style={styles.td}>
@@ -250,10 +230,15 @@ export default function Customers() {
                 <label style={styles.fieldLabel}>Approved Credit Limit (KES)</label>
                 <input
                   type="number"
+                  min="0"
                   style={styles.input}
                   value={creditLimitStr}
                   onChange={(e) => setCreditLimitStr(e.target.value)}
+                  disabled={!canSetCreditLimit}
                 />
+                {!canSetCreditLimit && (
+                  <span style={styles.kpiSub}>Credit limits require manager approval.</span>
+                )}
               </div>
 
               <div style={styles.modalFooter}>
@@ -369,6 +354,14 @@ const styles: Record<string, React.CSSProperties> = {
     border: "1px solid #27272a",
     borderRadius: 12,
     overflow: "hidden",
+  },
+  error: {
+    padding: "10px 12px",
+    color: "#fecaca",
+    background: "rgba(220, 38, 38, 0.12)",
+    border: "1px solid rgba(220, 38, 38, 0.35)",
+    borderRadius: 6,
+    fontSize: 13,
   },
   table: {
     width: "100%",

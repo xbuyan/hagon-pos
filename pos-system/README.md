@@ -22,6 +22,8 @@ security boundary.
 - **pos-terminal** is what a manager/cashier runs at the till. It's a normal
   Vite React app compiled into a native desktop app via Tauri, so it can run
   full-screen on a terminal PC without a browser chrome.
+- Purchase orders can include products from the catalog or manually described
+  lines. Receiving manual lines records fulfillment without changing inventory.
 - **Receipt printer (not built yet)**: `sales.Create` in the server already
   generates a `receipt_no` for every sale and returns it in the response.
   The plan is a small Go service that watches for new/unprinted sales and
@@ -73,23 +75,48 @@ Run `npm run tauri dev` instead of `npm run dev` to launch the desktop app.
 
 ### POS assistant (Gemini)
 
-The assistant is limited to Hagon POS guidance and implemented workflows. It
-uses current-store sales, inventory, requisition, and selected audit data to
-make advisory recommendations. It flags high discounts, frequent returns,
-voided sales, reused M-Pesa references, stock-ledger mismatches, and large
-stock adjustments for human review; these are indicators, not findings of
-fraud. Login history, cash-register variance, accounting, expenses, payroll,
-customer churn, unsynced offline GRNs, and cross-store analytics are not
-provided to the assistant, so it must not claim to analyze them. Configure
-`GEMINI_API_KEY` in `server/.env`;
-`GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. The key stays on the server. For each
-question, the API sends the question, recent chat messages, store name and role,
-sales totals, stock summaries, pending requisition count, and a limited list of
-product names/SKUs/prices/costs/stock/sales to Gemini. It does not send customer
-records, staff credentials, or password hashes. Do not enable this integration
-unless your business is comfortable sharing those operational summaries with
-Google under your applicable data policies. Without a key, the assistant
-returns a configuration error instead of inventing an answer.
+The assistant is limited to POS questions and provides read-only operational
+guidance, recommendations, and anomaly triage. Configure `GEMINI_API_KEY` in
+`server/.env`; `GEMINI_MODEL` defaults to `gemini-3.5-flash-lite`. The key stays
+on the server. For each question, the API sends the question, recent chat
+messages, store name and role, sales totals, inventory summaries, pending
+requisitions, anomaly counts, and a limited list of product names/SKUs/prices/
+costs/stock/sales to Gemini. It does not send customer records, staff
+credentials, or password hashes. Anomaly signals include high discounts,
+voids, returns, duplicate M-Pesa references, stock movement/on-hand mismatches,
+and large adjustments. Signals are review prompts, not proof of fraud; opening
+stock balances or incomplete movement history can explain a mismatch. Enable
+the integration only if sharing these operational summaries with Google is
+acceptable under your data policies. Without a key, the assistant returns a
+configuration error instead of inventing an answer.
+
+### Goods received notes
+
+GRNs are stored by the API and scoped to the signed-in user's store. Receiving
+creates the note, resolves an existing or manually entered supplier/product,
+updates accepted inventory quantities, records stock movements, and writes an
+audit event in one SQLite transaction. Damaged and rejected quantities are
+excluded from available stock; free quantities are added. The API enforces an
+idempotency key so a retried submission cannot add stock twice. The GRN screen
+requires a server connection; it does not report a local-only note as synced.
+
+### Cash register sessions
+
+Cash-register shifts are persisted by the API per store and terminal. A cashier
+opens a shift with an opening float, records cash-in, cash-out, petty-cash, or
+cash-drop movements with a reason, and closes it with a counted-cash amount.
+The server reports expected cash and variance; cash sales are attributed to an
+open session, while card and mobile payments do not increase drawer cash.
+Only one shift can be open on a terminal at a time. Sales can still be submitted
+without an open shift for compatibility with existing workflows; tills are not
+yet a checkout prerequisite.
+
+Returns are recorded per item and cannot exceed the unreturned quantities.
+Partial returns leave the sale active; the sale is marked refunded after every
+item has been returned. Cash refunds require an open shift with sufficient
+expected cash and reduce its balance. Card, M-Pesa, and other refund methods are
+recorded as refund tenders; external reversals (including M-Pesa reversals) must
+still be completed with the payment provider.
 
 ### M-Pesa STK Push
 

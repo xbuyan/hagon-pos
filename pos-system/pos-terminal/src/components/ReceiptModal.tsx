@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Sale } from "@/types";
 import { formatMoney } from "@/hooks/money";
+import { api } from "@/api/client";
 import { Printer, Download, X, FileText, CheckCircle2 } from "lucide-react";
 
 interface Props {
@@ -11,15 +12,28 @@ interface Props {
 
 export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
   const [format, setFormat] = useState<"thermal" | "a4">("thermal");
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const mpesaReceipt = sale.payments?.find((payment) => payment.method === "mpesa")?.reference;
 
   const handlePrint = () => {
     window.print();
   };
 
-  const handleDownloadPdf = () => {
-    // Target the Go server endpoint
-    const url = `http://localhost:8080/api/sales/${sale.id}/pdf`;
-    window.open(url, "_blank");
+  const handleDownloadPdf = async () => {
+    setPdfError(null);
+    try {
+      const response = await api.get(`/sales/${sale.id}/pdf`, {
+        responseType: "blob",
+      });
+      const url = URL.createObjectURL(response.data);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${sale.receipt_no}.pdf`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      setPdfError("Could not download the receipt PDF. Check the API connection and try again.");
+    }
   };
 
   return (
@@ -71,7 +85,7 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
             <div style={styles.thermalReceipt} className="receipt-thermal-container">
               <div style={styles.thermalCenter}>
                 <div style={styles.storeName}>HAGON POINT OF SALE</div>
-                <div style={styles.storeSub}>{sale.store_name || "Main Flagship Store"}</div>
+                <div style={styles.storeSub}>{sale.store_name || "Store"}</div>
                 <div style={styles.storeSub}>P.O. Box 41200 - 00100, Nairobi</div>
                 <div style={styles.storeSub}>PIN: P051283921Z • VAT Reg #01293</div>
                 <div style={styles.storeSub}>Tel: +254 700 000 111</div>
@@ -149,6 +163,12 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
                 <span style={{ textTransform: "uppercase" }}>PAYMENT ({sale.payment_method}):</span>
                 <span>{formatMoney(sale.total_cents)}</span>
               </div>
+              {mpesaReceipt && (
+                <div style={styles.receiptMetaRow}>
+                  <span>M-PESA REF:</span>
+                  <strong>{mpesaReceipt}</strong>
+                </div>
+              )}
               {sale.amount_tendered_cents !== undefined && (
                 <>
                   <div style={styles.summaryLine}>
@@ -212,6 +232,9 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
                   <div style={{ fontSize: 13, color: "#0f172a", marginTop: 4 }}>Store Branch: {sale.store_name || "Main Store"}</div>
                   <div style={{ fontSize: 13, color: "#475569" }}>Cashier: {sale.cashier_name || "Cashier"}</div>
                   <div style={{ fontSize: 13, color: "#475569", textTransform: "capitalize" }}>Payment: {sale.payment_method}</div>
+                  {mpesaReceipt && (
+                    <div style={{ fontSize: 13, color: "#475569" }}>M-Pesa Receipt: {mpesaReceipt}</div>
+                  )}
                 </div>
               </div>
 
@@ -277,6 +300,7 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
               <span>Server PDF</span>
             </button>
           </div>
+          {pdfError && <span role="alert" style={{ color: "#f87171", fontSize: 11 }}>{pdfError}</span>}
 
           <div style={styles.rightActions}>
             {onNewSale && (
@@ -386,11 +410,12 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: "center",
   },
   thermalReceipt: {
-    width: 340,
+    width: "76mm",
+    maxWidth: "100%",
     background: "#ffffff",
     color: "#000000",
     borderRadius: 6,
-    padding: "16px 14px",
+    padding: "18px 16px",
     fontFamily: "'JetBrains Mono', monospace",
     fontSize: 11,
     boxShadow: "0 10px 25px rgba(0,0,0,0.8)",

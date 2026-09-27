@@ -18,10 +18,12 @@ func Register(r *gin.Engine, db *db.DB) {
 	users := &handlers.UserHandler{DB: db}
 	requisitions := &handlers.RequisitionHandler{DB: db}
 	lpo := &handlers.LPOHandler{DB: db}
+	grns := &handlers.GRNHandler{DB: db}
 	reports := &handlers.ReportHandler{DB: db}
 	mpesa := &handlers.MpesaHandler{DB: db}
 	customers := &handlers.CustomerHandler{DB: db}
 	assistant := &handlers.AssistantHandler{DB: db}
+	cashRegister := &handlers.CashRegisterHandler{DB: db}
 
 	// Health
 	health := func(c *gin.Context) {
@@ -45,10 +47,18 @@ func Register(r *gin.Engine, db *db.DB) {
 		api.GET("/me", auth.Me)
 		api.POST("/assistant/chat", assistant.Chat)
 
+		// Cash register and till sessions
+		tillGroup := api.Group("/tills")
+		tillGroup.Use(middleware.RequireRole("admin", "manager", "cashier"))
+		tillGroup.GET("/active", cashRegister.Active)
+		tillGroup.POST("", cashRegister.Open)
+		tillGroup.POST("/:terminal/movements", cashRegister.Movement)
+		tillGroup.POST("/:id/close", cashRegister.Close)
+
 		// Products
 		api.GET(
 			"/products",
-			middleware.RequireRole("admin", "manager", "cashier", "storekeeper"),
+			middleware.RequireRole("admin", "manager", "cashier", "storekeeper", "procurement"),
 			products.List,
 		)
 
@@ -260,13 +270,19 @@ func Register(r *gin.Engine, db *db.DB) {
 			)
 		}
 
+		// Direct goods receiving
+		grnGroup := api.Group("/grns")
+		grnGroup.Use(middleware.RequireRole("admin", "manager", "storekeeper", "procurement"))
+		grnGroup.GET("", grns.List)
+		grnGroup.POST("", grns.Create)
+
 		// Suppliers
 		supGroup := api.Group("/suppliers")
 
 		{
 			supGroup.GET(
 				"",
-				middleware.RequireRole("admin", "manager"),
+				middleware.RequireRole("admin", "manager", "storekeeper", "procurement"),
 				lpo.ListSuppliers,
 			)
 

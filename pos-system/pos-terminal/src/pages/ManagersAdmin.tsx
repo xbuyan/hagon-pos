@@ -235,7 +235,7 @@ export default function ManagersAdmin() {
                       <td style={styles.td}>
                         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                           <StoreIcon size={14} color="#60a5fa" />
-                          <span>{u.store_name || "Main Flagship Store"}</span>
+                          <span>{u.store_name || "Not assigned"}</span>
                         </div>
                       </td>
 
@@ -258,6 +258,7 @@ export default function ManagersAdmin() {
                             ...(u.active ? styles.toggleBtnDisable : styles.toggleBtnEnable),
                           }}
                           onClick={() => void handleToggleUserActive(u)}
+                          disabled={loading}
                         >
                           {u.active ? "Disable Account" : "Re-Enable"}
                         </button>

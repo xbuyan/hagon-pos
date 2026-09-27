@@ -1,48 +1,39 @@
 import { api } from "./client";
 import {
   Category,
+  CreateGoodsReceivedNote,
+  Customer,
+  GoodsReceivedNote,
   LocalPurchaseOrder,
   Product,
   PurchaseRequisition,
   RoleInfo,
   Sale,
-  SaleReturn,
   StockValuationRow,
   Store,
   Supplier,
   User,
 } from "@/types";
-import {
-  INITIAL_CATEGORIES,
-  INITIAL_LPOS,
-  INITIAL_PRODUCTS,
-  INITIAL_REQUISITIONS,
-  INITIAL_SALES,
-  INITIAL_STORES,
-  INITIAL_SUPPLIERS,
-  INITIAL_USERS,
-} from "./demoData";
-
 // Local storage keys
-const K_PRODUCTS = "hagon_products";
-const K_CATEGORIES = "hagon_categories";
-const K_SALES = "hagon_sales";
-const K_USERS = "hagon_users";
-const K_STORES = "hagon_stores";
-const K_SUPPLIERS = "hagon_suppliers";
-const K_REQS = "hagon_requisitions";
-const K_LPOS = "hagon_lpos";
+const K_PRODUCTS = "hagon_v2_products";
+const K_CATEGORIES = "hagon_v2_categories";
+const K_SALES = "hagon_v2_sales";
+const K_USERS = "hagon_v2_users";
+const K_STORES = "hagon_v2_stores";
+const K_CUSTOMERS = "hagon_v2_customers";
+const K_SUPPLIERS = "hagon_v2_suppliers";
+const K_REQS = "hagon_v2_requisitions";
+const K_LPOS = "hagon_v2_lpos";
 
 function getLocal<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) {
-      localStorage.setItem(key, JSON.stringify(fallback));
-      return fallback;
+      return (Array.isArray(fallback) ? [] : fallback) as T;
     }
     return JSON.parse(raw) as T;
   } catch {
-    return fallback;
+    return (Array.isArray(fallback) ? [] : fallback) as T;
   }
 }
 
@@ -79,38 +70,22 @@ export const DataService = {
       setLocal(K_PRODUCTS, res.data);
       return res.data;
     } catch {
-      const local = getLocal<Product[]>(K_PRODUCTS, INITIAL_PRODUCTS);
+      const local = getLocal<Product[]>(K_PRODUCTS, []);
       return all ? local : local.filter((p) => p.active);
     }
   },
 
   async createProduct(p: Omit<Product, "id">): Promise<Product> {
-    try {
-      const res = await api.post("/products", p);
-      const newId = res.data?.id || `prod-${Date.now()}`;
-      const newProduct: Product = { ...p, id: newId };
-      const local = getLocal<Product[]>(K_PRODUCTS, INITIAL_PRODUCTS);
-      setLocal(K_PRODUCTS, [newProduct, ...local]);
-      return newProduct;
-    } catch {
-      const newProduct: Product = {
-        ...p,
-        id: `prod-${Date.now()}`,
-      };
-      const local = getLocal<Product[]>(K_PRODUCTS, INITIAL_PRODUCTS);
-      const updated = [newProduct, ...local];
-      setLocal(K_PRODUCTS, updated);
-      return newProduct;
-    }
+    const res = await api.post<{ id: string }>("/products", p);
+    const created: Product = { ...p, id: res.data.id };
+    const local = getLocal<Product[]>(K_PRODUCTS, []);
+    setLocal(K_PRODUCTS, [created, ...local]);
+    return created;
   },
 
   async updateProduct(id: string, p: Partial<Product>): Promise<void> {
-    try {
-      await api.put(`/products/${id}`, p);
-    } catch {
-      // fallback local update
-    }
-    const local = getLocal<Product[]>(K_PRODUCTS, INITIAL_PRODUCTS);
+    await api.put(`/products/${id}`, p);
+    const local = getLocal<Product[]>(K_PRODUCTS, []);
     const updated = local.map((item) =>
       item.id === id ? { ...item, ...p } : item
     );
@@ -118,12 +93,8 @@ export const DataService = {
   },
 
   async deactivateProduct(id: string): Promise<void> {
-    try {
-      await api.delete(`/products/${id}`);
-    } catch {
-      // fallback
-    }
-    const local = getLocal<Product[]>(K_PRODUCTS, INITIAL_PRODUCTS);
+    await api.delete(`/products/${id}`);
+    const local = getLocal<Product[]>(K_PRODUCTS, []);
     const updated = local.map((item) =>
       item.id === id ? { ...item, active: false } : item
     );
@@ -136,16 +107,12 @@ export const DataService = {
     reason: "restock" | "adjustment",
     warehouseId?: string
   ): Promise<void> {
-    try {
-      await api.patch(`/products/${productId}/stock`, {
-        change_qty: changeQty,
-        reason,
-        warehouse_id: warehouseId,
-      });
-    } catch {
-      // fallback local
-    }
-    const local = getLocal<Product[]>(K_PRODUCTS, INITIAL_PRODUCTS);
+    await api.patch(`/products/${productId}/stock`, {
+      change_qty: changeQty,
+      reason,
+      warehouse_id: warehouseId,
+    });
+    const local = getLocal<Product[]>(K_PRODUCTS, []);
     const updated = local.map((item) => {
       if (item.id === productId) {
         const newQty = Math.max(0, item.stock_qty + changeQty);
@@ -165,23 +132,38 @@ export const DataService = {
       setLocal(K_CATEGORIES, res.data);
       return res.data;
     } catch {
-      return getLocal<Category[]>(K_CATEGORIES, INITIAL_CATEGORIES);
+      return getLocal<Category[]>(K_CATEGORIES, []);
     }
   },
 
   async createCategory(name: string): Promise<Category> {
+    const res = await api.post<{ id: string }>("/categories", { name });
+    const created: Category = { id: res.data.id, name };
+    const local = getLocal<Category[]>(K_CATEGORIES, []);
+    setLocal(K_CATEGORIES, [...local, created]);
+    return created;
+  },
+
+  async getCustomers(): Promise<Customer[]> {
     try {
-      const res = await api.post("/categories", { name });
-      const cat: Category = { id: res.data?.id || `cat-${Date.now()}`, name };
-      const local = getLocal<Category[]>(K_CATEGORIES, INITIAL_CATEGORIES);
-      setLocal(K_CATEGORIES, [...local, cat]);
-      return cat;
+      const res = await api.get<Customer[]>("/customers", { timeout: 3500 });
+      setLocal(K_CUSTOMERS, res.data);
+      return res.data;
     } catch {
-      const cat: Category = { id: `cat-${Date.now()}`, name };
-      const local = getLocal<Category[]>(K_CATEGORIES, INITIAL_CATEGORIES);
-      setLocal(K_CATEGORIES, [...local, cat]);
-      return cat;
+      return getLocal<Customer[]>(K_CUSTOMERS, []);
     }
+  },
+
+  async createCustomer(data: {
+    name: string;
+    phone: string;
+    email?: string;
+    credit_limit_cents: number;
+  }): Promise<Customer> {
+    const res = await api.post<Customer>("/customers", data);
+    const local = getLocal<Customer[]>(K_CUSTOMERS, []);
+    setLocal(K_CUSTOMERS, [res.data, ...local]);
+    return res.data;
   },
 
   // --------------------------------------------------------------------------
@@ -196,7 +178,7 @@ export const DataService = {
       setLocal(K_SALES, res.data);
       return res.data;
     } catch {
-      let sales = getLocal<Sale[]>(K_SALES, INITIAL_SALES);
+      let sales = getLocal<Sale[]>(K_SALES, []);
       if (from) {
         const fromDate = new Date(from).getTime();
         sales = sales.filter((s) => new Date(s.created_at).getTime() >= fromDate);
@@ -214,107 +196,32 @@ export const DataService = {
       const res = await api.get<Sale>(`/sales/${id}`);
       return res.data;
     } catch {
-      const sales = getLocal<Sale[]>(K_SALES, INITIAL_SALES);
+      const sales = getLocal<Sale[]>(K_SALES, []);
       return sales.find((s) => s.id === id) || null;
     }
   },
 
-  async createSale(saleData: any): Promise<Sale> {
-    try {
-      const res = await api.post("/sales", saleData);
-      const created = res.data as Sale;
-      const local = getLocal<Sale[]>(K_SALES, INITIAL_SALES);
-      setLocal(K_SALES, [created, ...local]);
-
-      // Deduct stock in local cache as well
-      const products = getLocal<Product[]>(K_PRODUCTS, INITIAL_PRODUCTS);
-      const updatedProducts = products.map((prod) => {
-        const soldItem = saleData.items?.find((i: any) => i.product_id === prod.id);
-        if (soldItem) {
-          return {
-            ...prod,
-            stock_qty: Math.max(0, prod.stock_qty - soldItem.quantity),
-          };
-        }
-        return prod;
-      });
-      setLocal(K_PRODUCTS, updatedProducts);
-
-      return created;
-    } catch {
-      // Fallback local sale creation
-      const receiptNo = `REC-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(100 + Math.random() * 900)}`;
-      const totalCents = saleData.items.reduce((sum: number, it: any) => {
-        const prod = INITIAL_PRODUCTS.find((p) => p.id === it.product_id);
-        return sum + (prod ? prod.price_cents * it.quantity : 0);
-      }, 0);
-
-      const items = saleData.items.map((it: any) => {
-        const prod = INITIAL_PRODUCTS.find((p) => p.id === it.product_id);
-        return {
-          id: `si-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-          sale_id: `sale-${Date.now()}`,
-          product_id: it.product_id,
-          product_name: prod ? prod.name : "Product Item",
-          unit_price_cents: prod ? prod.price_cents : 0,
-          quantity: it.quantity,
-          line_total_cents: (prod ? prod.price_cents : 0) * it.quantity,
-        };
-      });
-
-      const newSale: Sale = {
-        id: `sale-${Date.now()}`,
-        receipt_no: receiptNo,
-        store_id: "store-1",
-        store_name: "Main Flagship Store",
-        cashier_id: "usr-current",
-        cashier_name: "Active Cashier",
-        subtotal_cents: totalCents,
-        discount_cents: saleData.discount_cents || 0,
-        tax_cents: Math.round(totalCents * 0.16),
-        total_cents: totalCents - (saleData.discount_cents || 0),
-        payment_method: saleData.payments?.[0]?.method || "cash",
-        amount_tendered_cents: saleData.amount_tendered_cents,
-        change_cents: saleData.amount_tendered_cents
-          ? Math.max(0, saleData.amount_tendered_cents - totalCents)
-          : 0,
-        status: "completed",
-        printed: true,
-        created_at: new Date().toISOString(),
-        customer_name: saleData.customer_name,
-        customer_phone: saleData.customer_phone,
-        items,
-        payments: saleData.payments || [],
-      };
-
-      const local = getLocal<Sale[]>(K_SALES, INITIAL_SALES);
-      setLocal(K_SALES, [newSale, ...local]);
-
-      // Deduct stock
-      const products = getLocal<Product[]>(K_PRODUCTS, INITIAL_PRODUCTS);
-      const updatedProducts = products.map((prod) => {
-        const soldItem = saleData.items?.find((i: any) => i.product_id === prod.id);
-        if (soldItem) {
-          return {
-            ...prod,
-            stock_qty: Math.max(0, prod.stock_qty - soldItem.quantity),
-          };
-        }
-        return prod;
-      });
-      setLocal(K_PRODUCTS, updatedProducts);
-
-      return newSale;
-    }
+  async createSale(saleData: {
+    items: { product_id: string; quantity: number }[];
+    payments: { method: string; amount_cents: number; reference?: string }[];
+    terminal_id?: string;
+    amount_tendered_cents?: number;
+    discount_cents?: number;
+    tax_cents?: number;
+    customer_name?: string;
+    customer_phone?: string;
+    notes?: string;
+  }): Promise<Sale> {
+    const res = await api.post<Sale>("/sales", saleData);
+    const created = res.data;
+    const local = getLocal<Sale[]>(K_SALES, []);
+    setLocal(K_SALES, [created, ...local]);
+    return created;
   },
 
   async voidSale(id: string): Promise<void> {
-    try {
-      await api.post(`/sales/${id}/void`);
-    } catch {
-      // fallback
-    }
-    const sales = getLocal<Sale[]>(K_SALES, INITIAL_SALES);
+    await api.post(`/sales/${id}/void`);
+    const sales = getLocal<Sale[]>(K_SALES, []);
     const saleToVoid = sales.find((s) => s.id === id);
     const updated = sales.map((s) =>
       s.id === id ? { ...s, status: "voided" as const } : s
@@ -323,7 +230,7 @@ export const DataService = {
 
     // restore stock if found in local
     if (saleToVoid?.items) {
-      const products = getLocal<Product[]>(K_PRODUCTS, INITIAL_PRODUCTS);
+      const products = getLocal<Product[]>(K_PRODUCTS, []);
       const updatedProducts = products.map((prod) => {
         const returnedItem = saleToVoid.items?.find((i) => i.product_id === prod.id);
         if (returnedItem) {
@@ -335,30 +242,13 @@ export const DataService = {
     }
   },
 
-  async returnSale(id: string, payload: { items: { product_id: string; quantity: number }[]; reason: string }): Promise<SaleReturn> {
-    try {
-      const res = await api.post(`/sales/${id}/return`, payload);
-      return res.data;
-    } catch {
-      const sales = getLocal<Sale[]>(K_SALES, INITIAL_SALES);
-      const updated = sales.map((s) =>
-        s.id === id ? { ...s, status: "refunded" as const } : s
-      );
-      setLocal(K_SALES, updated);
-
-      return {
-        id: `ret-${Date.now()}`,
-        sale_id: id,
-        returned_by: "usr-current",
-        reason: payload.reason,
-        created_at: new Date().toISOString(),
-        items: payload.items.map((i) => ({
-          product_id: i.product_id,
-          quantity: i.quantity,
-          refund_amount_cents: 0,
-        })),
-      };
-    }
+  async returnSale(id: string, payload: {
+    items: { product_id: string; quantity: number }[];
+    reason: string;
+    refund_method: "cash" | "card" | "mpesa" | "other";
+  }): Promise<{ status: string; return_id: string; refund_amount_cents: number; sale_status: string }> {
+    const res = await api.post<{ status: string; return_id: string; refund_amount_cents: number; sale_status: string }>(`/sales/${id}/return`, payload);
+    return res.data;
   },
 
   // --------------------------------------------------------------------------
@@ -378,15 +268,14 @@ export const DataService = {
     store_id: string;
   }): Promise<User> {
     const res = await api.post<User>("/users", userData);
-    const created = res.data;
-    const local = getLocal<User[]>(K_USERS, INITIAL_USERS);
-    setLocal(K_USERS, [...local, created]);
-    return created;
+    const local = getLocal<User[]>(K_USERS, []);
+    setLocal(K_USERS, [...local, res.data]);
+    return res.data;
   },
 
   async toggleUserActive(id: string, currentActive: boolean): Promise<void> {
     await api.patch(`/users/${id}/active`, { active: !currentActive });
-    const local = getLocal<User[]>(K_USERS, INITIAL_USERS);
+    const local = getLocal<User[]>(K_USERS, []);
     const updated = local.map((u) =>
       u.id === id ? { ...u, active: !currentActive } : u
     );
@@ -405,18 +294,10 @@ export const DataService = {
   },
 
   async createStore(name: string, location: string): Promise<Store> {
-    try {
-      const res = await api.post("/users/stores", { name, location });
-      const store: Store = { id: res.data?.id || `store-${Date.now()}`, name, location };
-      const local = getLocal<Store[]>(K_STORES, INITIAL_STORES);
-      setLocal(K_STORES, [...local, store]);
-      return store;
-    } catch {
-      const store: Store = { id: `store-${Date.now()}`, name, location };
-      const local = getLocal<Store[]>(K_STORES, INITIAL_STORES);
-      setLocal(K_STORES, [...local, store]);
-      return store;
-    }
+    const res = await api.post<Store>("/users/stores", { name, location });
+    const local = getLocal<Store[]>(K_STORES, []);
+    setLocal(K_STORES, [...local, res.data]);
+    return res.data;
   },
 
   // --------------------------------------------------------------------------
@@ -428,23 +309,35 @@ export const DataService = {
       setLocal(K_SUPPLIERS, res.data);
       return res.data;
     } catch {
-      return getLocal<Supplier[]>(K_SUPPLIERS, INITIAL_SUPPLIERS);
+      return getLocal<Supplier[]>(K_SUPPLIERS, []);
     }
   },
 
+  async getGRNFormOptions(): Promise<{ suppliers: Supplier[]; products: Product[] }> {
+    const [supplierResponse, productResponse] = await Promise.all([
+      api.get<Supplier[]>("/suppliers", { timeout: 5000 }),
+      api.get<Product[]>("/products", { params: { all: "true" }, timeout: 5000 }),
+    ]);
+    setLocal(K_SUPPLIERS, supplierResponse.data);
+    setLocal(K_PRODUCTS, productResponse.data);
+    return { suppliers: supplierResponse.data, products: productResponse.data };
+  },
+
+  async getGRNs(): Promise<GoodsReceivedNote[]> {
+    const response = await api.get<GoodsReceivedNote[]>("/grns", { timeout: 8000 });
+    return response.data;
+  },
+
+  async createGRN(payload: CreateGoodsReceivedNote): Promise<GoodsReceivedNote> {
+    const response = await api.post<GoodsReceivedNote>("/grns", payload, { timeout: 15000 });
+    return response.data;
+  },
+
   async createSupplier(data: Omit<Supplier, "id">): Promise<Supplier> {
-    try {
-      const res = await api.post("/suppliers", data);
-      const created = res.data;
-      const local = getLocal<Supplier[]>(K_SUPPLIERS, INITIAL_SUPPLIERS);
-      setLocal(K_SUPPLIERS, [...local, created]);
-      return created;
-    } catch {
-      const created: Supplier = { ...data, id: `sup-${Date.now()}` };
-      const local = getLocal<Supplier[]>(K_SUPPLIERS, INITIAL_SUPPLIERS);
-      setLocal(K_SUPPLIERS, [...local, created]);
-      return created;
-    }
+    const res = await api.post<Supplier>("/suppliers", data);
+    const local = getLocal<Supplier[]>(K_SUPPLIERS, []);
+    setLocal(K_SUPPLIERS, [...local, res.data]);
+    return res.data;
   },
 
   async getRequisitions(): Promise<PurchaseRequisition[]> {
@@ -453,32 +346,15 @@ export const DataService = {
       setLocal(K_REQS, res.data);
       return res.data;
     } catch {
-      return getLocal<PurchaseRequisition[]>(K_REQS, INITIAL_REQUISITIONS);
+      return getLocal<PurchaseRequisition[]>(K_REQS, []);
     }
   },
 
   async createRequisition(req: any): Promise<PurchaseRequisition> {
-    try {
-      const res = await api.post("/requisitions", req);
-      const created = res.data;
-      const local = getLocal<PurchaseRequisition[]>(K_REQS, INITIAL_REQUISITIONS);
-      setLocal(K_REQS, [created, ...local]);
-      return created;
-    } catch {
-      const created: PurchaseRequisition = {
-        id: `pr-${Date.now()}`,
-        requested_by: "usr-current",
-        requested_by_name: "Active Staff",
-        store_id: req.store_id || "store-1",
-        status: "draft",
-        notes: req.notes || "",
-        created_at: new Date().toISOString(),
-        items: req.items || [],
-      };
-      const local = getLocal<PurchaseRequisition[]>(K_REQS, INITIAL_REQUISITIONS);
-      setLocal(K_REQS, [created, ...local]);
-      return created;
-    }
+    const res = await api.post<PurchaseRequisition>("/requisitions", req);
+    const local = getLocal<PurchaseRequisition[]>(K_REQS, []);
+    setLocal(K_REQS, [res.data, ...local]);
+    return res.data;
   },
 
   async getLPOs(): Promise<LocalPurchaseOrder[]> {
@@ -487,59 +363,19 @@ export const DataService = {
       setLocal(K_LPOS, res.data);
       return res.data;
     } catch {
-      return getLocal<LocalPurchaseOrder[]>(K_LPOS, INITIAL_LPOS);
+      return getLocal<LocalPurchaseOrder[]>(K_LPOS, []);
     }
   },
 
   async createLPO(data: any): Promise<LocalPurchaseOrder> {
-    try {
-      const res = await api.post("/lpos", data);
-      const created = res.data;
-      const local = getLocal<LocalPurchaseOrder[]>(K_LPOS, INITIAL_LPOS);
-      setLocal(K_LPOS, [created, ...local]);
-      return created;
-    } catch {
-      const suppliers = getLocal<Supplier[]>(K_SUPPLIERS, INITIAL_SUPPLIERS);
-      const sup = suppliers.find((s) => s.id === data.supplier_id);
-      const created: LocalPurchaseOrder = {
-        id: `lpo-${Date.now()}`,
-        pr_id: data.pr_id,
-        supplier_id: data.supplier_id,
-        supplier_name: sup ? sup.name : "Supplier",
-        status: "draft",
-        lpo_number: `LPO-2026-${Math.floor(1000 + Math.random() * 9000)}`,
-        total_amount: data.total_amount || 0,
-        created_by: "usr-current",
-        created_by_name: "Active User",
-        created_at: new Date().toISOString(),
-        items: data.items || [],
-      };
-      const local = getLocal<LocalPurchaseOrder[]>(K_LPOS, INITIAL_LPOS);
-      setLocal(K_LPOS, [created, ...local]);
-      return created;
-    }
+    const res = await api.post<LocalPurchaseOrder>("/lpos", data);
+    const local = getLocal<LocalPurchaseOrder[]>(K_LPOS, []);
+    setLocal(K_LPOS, [res.data, ...local]);
+    return res.data;
   },
 
   async receiveLPOGoods(lpoId: string, items: { product_id: string; quantity: number }[]): Promise<void> {
-    try {
-      await api.post(`/lpos/${lpoId}/receive`, { items });
-    } catch {
-      // fallback
-    }
-    const lpos = getLocal<LocalPurchaseOrder[]>(K_LPOS, INITIAL_LPOS);
-    const updated = lpos.map((l) => (l.id === lpoId ? { ...l, status: "received" as const } : l));
-    setLocal(K_LPOS, updated);
-
-    // restock products
-    const products = getLocal<Product[]>(K_PRODUCTS, INITIAL_PRODUCTS);
-    const updatedProducts = products.map((p) => {
-      const received = items.find((i) => i.product_id === p.id);
-      if (received) {
-        return { ...p, stock_qty: p.stock_qty + received.quantity };
-      }
-      return p;
-    });
-    setLocal(K_PRODUCTS, updatedProducts);
+    await api.post(`/lpos/${lpoId}/receive`, { items });
   },
 
   // --------------------------------------------------------------------------
@@ -550,8 +386,8 @@ export const DataService = {
       const res = await api.get<StockValuationRow[]>("/reports/stock-valuation", { timeout: 3500 });
       return res.data;
     } catch {
-      const products = getLocal<Product[]>(K_PRODUCTS, INITIAL_PRODUCTS);
-      const categories = getLocal<Category[]>(K_CATEGORIES, INITIAL_CATEGORIES);
+      const products = getLocal<Product[]>(K_PRODUCTS, []);
+      const categories = getLocal<Category[]>(K_CATEGORIES, []);
 
       const map = new Map<string, { valuation: number; count: number }>();
       products.forEach((p) => {
@@ -564,7 +400,7 @@ export const DataService = {
 
       return Array.from(map.entries()).map(([cat, val]) => ({
         category_name: cat,
-        warehouse_name: "Main Flagship Store",
+        warehouse_name: "Unknown store",
         valuation_cents: val.valuation,
         total_quantity: val.count,
       }));

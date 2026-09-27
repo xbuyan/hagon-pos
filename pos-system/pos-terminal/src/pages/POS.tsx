@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from "react";
 import { Product, Category, Sale, PaymentMethod } from "@/types";
 import { DataService } from "@/api/dataService";
+import { OfflineEngine } from "@/api/offlineEngine";
 import { useCartStore } from "@/store/cartStore";
 import { formatMoney } from "@/hooks/money";
 import CheckoutModal from "@/components/CheckoutModal";
@@ -99,8 +100,10 @@ export default function POS() {
           reference: payload.reference,
         },
       ],
+      terminal_id: OfflineEngine.getTerminalId(),
       amount_tendered_cents: payload.amountTenderedCents,
       discount_cents: payload.discountCents || 0,
+      tax_cents: taxCents(),
       customer_name: payload.customerName || customerName,
       customer_phone: payload.customerPhone || customerPhone,
       notes: payload.notes,
@@ -370,6 +373,11 @@ export default function POS() {
       {showCheckout && (
         <CheckoutModal
           totalCents={totalCents()}
+          taxCents={taxCents()}
+          items={lines.map((line) => ({
+            product_id: line.product.id,
+            quantity: line.quantity,
+          }))}
           initialCustomerName={customerName}
           initialCustomerPhone={customerPhone}
           onClose={() => setShowCheckout(false)}

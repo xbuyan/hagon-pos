@@ -1,24 +1,29 @@
 import React, { useEffect, useState } from "react";
 import { TillSession } from "@/types";
-import { OfflineEngine } from "@/api/offlineEngine";
+import { closeTill, getActiveTill, openTill, recordTillMovement } from "@/api/cashRegister";
+import { isAxiosError } from "axios";
 import { formatMoney } from "@/hooks/money";
-import { useAuthStore } from "@/store/authStore";
 import {
-  Coins,
   ArrowDownLeft,
   ArrowUpRight,
   Lock,
   Unlock,
-  CheckCircle2,
   AlertTriangle,
-  History,
-  FileSpreadsheet,
   X,
 } from "lucide-react";
 
+function getErrorMessage(error: unknown): string {
+  if (isAxiosError<{ error?: string }>(error)) {
+    return error.response?.data?.error || error.message;
+  }
+  return error instanceof Error ? error.message : "Cash register action failed.";
+}
+
 export default function CashRegister() {
-  const { user } = useAuthStore();
   const [activeSession, setActiveSession] = useState<TillSession | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   // Modals
   const [showOpenModal, setShowOpenModal] = useState(false);
@@ -34,51 +39,83 @@ export default function CashRegister() {
   const [closeNotes, setCloseNotes] = useState("");
 
   useEffect(() => {
-    loadSession();
+    void loadSession();
   }, []);
 
-  function loadSession() {
-    const session = OfflineEngine.getActiveTill();
-    setActiveSession(session);
+  async function loadSession() {
+    setLoading(true);
+    try {
+      setError(null);
+      setActiveSession(await getActiveTill());
+    } catch (loadError) {
+      setError(getErrorMessage(loadError));
+    } finally {
+      setLoading(false);
+    }
   }
 
-  const handleOpenTill = (e: React.FormEvent) => {
+  const handleOpenTill = async (e: React.FormEvent) => {
     e.preventDefault();
-    const floatCents = Math.round(parseFloat(floatStr || "0") * 100);
-    const session = OfflineEngine.openTill(
-      user?.id || "usr-1",
-      user?.name || "Cashier",
-      floatCents
-    );
-    setActiveSession(session);
-    setShowOpenModal(false);
+    const float = Number(floatStr);
+    if (!Number.isFinite(float) || float < 0) {
+      setError("Opening float must be a non-negative amount.");
+      return;
+    }
+    setSaving(true);
+    try {
+      setError(null);
+      const session = await openTill(Math.round(float * 100));
+      setActiveSession(session);
+      setShowOpenModal(false);
+    } catch (openError) {
+      setError(getErrorMessage(openError));
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleCashMovementSubmit = (e: React.FormEvent) => {
+  const handleCashMovementSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const amountCents = Math.round(parseFloat(movementAmountStr || "0") * 100);
-    if (amountCents <= 0) return;
-
-    const updated = OfflineEngine.recordCashMovement(
-      movementType,
-      amountCents,
-      movementReason || movementType,
-      user?.name || "Cashier"
-    );
-    setActiveSession(updated);
-    setMovementAmountStr("");
-    setMovementReason("");
-    setShowMovementModal(false);
+    const amount = Number(movementAmountStr);
+    if (!Number.isFinite(amount) || amount <= 0 || !movementReason.trim()) {
+      setError("Enter a positive amount and reason for this movement.");
+      return;
+    }
+    setSaving(true);
+    try {
+      setError(null);
+      const updated = await recordTillMovement(movementType, Math.round(amount * 100), movementReason.trim());
+      setActiveSession(updated);
+      setMovementAmountStr("");
+      setMovementReason("");
+      setShowMovementModal(false);
+    } catch (movementError) {
+      setError(getErrorMessage(movementError));
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleCloseTill = (e: React.FormEvent) => {
+  const handleCloseTill = async (e: React.FormEvent) => {
     e.preventDefault();
-    const countedCents = Math.round(parseFloat(countedCashStr || "0") * 100);
-    OfflineEngine.closeTill(countedCents, closeNotes);
-    setShowCloseModal(false);
-    setCountedCashStr("");
-    loadSession();
-    alert("Till session closed and archived into End-of-Day reconciliation records.");
+    const counted = Number(countedCashStr);
+    if (!activeSession || !Number.isFinite(counted) || counted < 0) {
+      setError("Enter a non-negative physical cash count.");
+      return;
+    }
+    setSaving(true);
+    try {
+      setError(null);
+      await closeTill(activeSession.id, Math.round(counted * 100), closeNotes);
+      setActiveSession(null);
+      setShowCloseModal(false);
+      setCountedCashStr("");
+      setCloseNotes("");
+    } catch (closeError) {
+      setError(getErrorMessage(closeError));
+    } finally {
+      setSaving(false);
+    }
   };
 
   const expectedCents = activeSession ? activeSession.expected_cash_cents : 0;
@@ -119,9 +156,12 @@ export default function CashRegister() {
           )}
         </div>
       </div>
+      {error && <div role="alert" style={styles.errorBanner}>{error}</div>}
 
       {/* Till Status Banner */}
-      {!activeSession ? (
+      {loading ? (
+        <div style={styles.closedBanner}>Loading server cash-register session…</div>
+      ) : !activeSession ? (
         <div style={styles.closedBanner}>
           <AlertTriangle size={24} color="#f59e0b" />
           <div style={{ flex: 1 }}>
@@ -235,7 +275,7 @@ export default function CashRegister() {
               </thead>
               <tbody>
                 {activeSession.movements.map((m) => {
-                  const isIn = m.type === "CASH_IN";
+                  const isIn = m.type === "CASH_IN" || m.type === "OPENING_FLOAT";
                   return (
                     <tr key={m.id} style={styles.tableRow}>
                       <td style={styles.td}>
@@ -300,8 +340,8 @@ export default function CashRegister() {
                 >
                   Cancel
                 </button>
-                <button type="submit" style={styles.btnPrimary}>
-                  Confirm &amp; Open Drawer
+                <button type="submit" style={styles.btnPrimary} disabled={saving}>
+                  {saving ? "Opening…" : "Confirm &amp; Open Drawer"}
                 </button>
               </div>
             </form>
@@ -355,8 +395,8 @@ export default function CashRegister() {
                 >
                   Cancel
                 </button>
-                <button type="submit" style={styles.btnPrimary}>
-                  Commit Drawer Movement
+                <button type="submit" style={styles.btnPrimary} disabled={saving}>
+                  {saving ? "Saving…" : "Commit Drawer Movement"}
                 </button>
               </div>
             </form>
@@ -430,8 +470,8 @@ export default function CashRegister() {
                 >
                   Cancel
                 </button>
-                <button type="submit" style={styles.btnPrimary}>
-                  Finalize &amp; Close Shift
+                <button type="submit" style={styles.btnPrimary} disabled={saving}>
+                  {saving ? "Closing…" : "Finalize &amp; Close Shift"}
                 </button>
               </div>
             </form>
@@ -448,6 +488,14 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     flexDirection: "column",
     gap: 20,
+  },
+  errorBanner: {
+    color: "#fca5a5",
+    backgroundColor: "rgba(239, 68, 68, 0.12)",
+    border: "1px solid rgba(239, 68, 68, 0.3)",
+    borderRadius: 8,
+    padding: "10px 14px",
+    fontSize: 13,
   },
   topHeader: {
     display: "flex",

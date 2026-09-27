@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -684,37 +686,33 @@ func (h *ProductHandler) AdjustStock(c *gin.Context) {
 	// Determine warehouse/store
 	// ------------------------------------------------------------
 
-	warehouseID := req.WarehouseID
-
-	if warehouseID == "" {
-		err = tx.QueryRow(
-			ctx,
-			`
-			SELECT store_id
-			FROM users
-			WHERE id = ?1
-			`,
-			userIDStr,
-		).Scan(&warehouseID)
-
-		if err != nil || warehouseID == "" {
-			err = tx.QueryRow(
-				ctx,
-				`
-				SELECT id
-				FROM stores
-				ORDER BY created_at
-				LIMIT 1
-				`,
-			).Scan(&warehouseID)
-
-			if err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{
-					"error": "failed to find a store to adjust",
-				})
-				return
-			}
+	var assignedStoreID, role string
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(store_id, ''), role FROM users WHERE id = ?1 AND active = 1`,
+		userIDStr).Scan(&assignedStoreID, &role); err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "active user not found"})
+		return
+	}
+	warehouseID := assignedStoreID
+	if req.WarehouseID != "" {
+		if role != "admin" && req.WarehouseID != assignedStoreID {
+			c.JSON(http.StatusForbidden, gin.H{"error": "cannot adjust stock at another store"})
+			return
 		}
+		var storeExists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM stores WHERE id = ?1)`, req.WarehouseID).Scan(&storeExists); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to validate stock location"})
+			return
+		}
+		if !storeExists {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "stock location not found"})
+			return
+		}
+		warehouseID = req.WarehouseID
+	}
+	if warehouseID == "" {
+		c.JSON(http.StatusConflict, gin.H{"error": "assign this user to a store before adjusting stock"})
+		return
 	}
 
 	// ------------------------------------------------------------
@@ -735,7 +733,12 @@ func (h *ProductHandler) AdjustStock(c *gin.Context) {
 		warehouseID,
 	).Scan(&currentQty)
 
-	if err != nil {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to read current stock"})
+		return
+	}
+
+	if errors.Is(err, sql.ErrNoRows) {
 		// Stock level does not exist yet.
 		// Only allow creation with a positive quantity.
 		if req.ChangeQty < 0 {

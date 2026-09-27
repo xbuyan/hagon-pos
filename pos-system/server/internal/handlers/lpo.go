@@ -238,16 +238,14 @@ func (h *LPOHandler) ReceiveGoods(c *gin.Context) {
 	}
 	defer tx.Rollback(ctx)
 
-	// Fetch store to update stock levels (we'll default to the first store, or query creator's store_id)
+	// Inventory receipts must use the receiving user's assigned store.
 	var storeID string
-	err = tx.QueryRow(ctx, `SELECT store_id FROM users WHERE id = ?1`, userIDStr).Scan(&storeID)
+	err = tx.QueryRow(ctx, `
+		SELECT COALESCE(store_id, '') FROM users WHERE id = ?1 AND active = 1`,
+		userIDStr).Scan(&storeID)
 	if err != nil || storeID == "" {
-		// Fallback
-		err = tx.QueryRow(ctx, `SELECT id FROM stores LIMIT 1`).Scan(&storeID)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to find a store to restock"})
-			return
-		}
+		c.JSON(http.StatusConflict, gin.H{"error": "assign this user to a store before receiving goods"})
+		return
 	}
 
 	var currentStatus string
@@ -435,7 +433,7 @@ func (h *LPOHandler) PDF(c *gin.Context) {
 	lpo.Items = items
 
 	var supplier models.Supplier
-	err = h.DB.QueryRow(ctx, `SELECT name, contact, payment_terms, lead_time_days FROM suppliers WHERE id = ?1`, lpo.SupplierID).
+	err = h.DB.QueryRow(ctx, `SELECT name, COALESCE(contact, ''), COALESCE(payment_terms, ''), lead_time_days FROM suppliers WHERE id = ?1`, lpo.SupplierID).
 		Scan(&supplier.Name, &supplier.Contact, &supplier.PaymentTerms, &supplier.LeadTimeDays)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -457,7 +455,7 @@ func (h *LPOHandler) PDF(c *gin.Context) {
 // Supplier handlers
 func (h *LPOHandler) ListSuppliers(c *gin.Context) {
 	rows, err := h.DB.Query(context.Background(), `
-		SELECT id, name, contact, payment_terms, lead_time_days, created_at FROM suppliers ORDER BY name`)
+		SELECT id, name, COALESCE(contact, ''), COALESCE(payment_terms, ''), lead_time_days, created_at FROM suppliers ORDER BY name`)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
