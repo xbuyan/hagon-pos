@@ -5,14 +5,14 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"pos-server/internal/db"
 
 	"pos-server/internal/models"
 	"pos-server/internal/utils"
 )
 
 type ProductHandler struct {
-	DB *pgxpool.Pool
+	DB *db.DB
 }
 
 // ============================================================
@@ -61,7 +61,7 @@ func (h *ProductHandler) List(c *gin.Context) {
 	if barcode != "" {
 		conditions = append(
 			conditions,
-			"p.barcode = $1",
+			"p.barcode = ?1",
 		)
 
 		args = append(args, barcode)
@@ -243,15 +243,15 @@ func (h *ProductHandler) Create(c *gin.Context) {
 			unit
 		)
 		VALUES (
-			$1,
-			$2,
-			$3,
-			$4,
-			$5,
-			$6,
-			$7,
-			$8,
-			$9
+			?1,
+			?2,
+			?3,
+			?4,
+			?5,
+			?6,
+			?7,
+			?8,
+			?9
 		)
 		RETURNING id
 		`,
@@ -308,7 +308,7 @@ func (h *ProductHandler) Create(c *gin.Context) {
 			warehouse_id,
 			quantity_on_hand
 		)
-		VALUES ($1, $2, $3)
+		VALUES (?1, ?2, ?3)
 		`,
 		productID,
 		storeID,
@@ -339,12 +339,12 @@ func (h *ProductHandler) Create(c *gin.Context) {
 				created_by
 			)
 			VALUES (
-				$1,
-				$2,
+				?1,
+				?2,
 				'adjustment',
-				$3,
+				?3,
 				'adjustment',
-				$4
+				?4
 			)
 			`,
 			productID,
@@ -464,16 +464,16 @@ func (h *ProductHandler) Update(c *gin.Context) {
 		`
 		UPDATE products
 		SET
-			sku = $1,
-			name = $2,
-			category_id = $3,
-			price_cents = $4,
-			cost_cents = $5,
-			reorder_level = $6,
-			barcode = $7,
-			unit = $8,
-			updated_at = now()
-		WHERE id = $9
+			sku = ?1,
+			name = ?2,
+			category_id = ?3,
+			price_cents = ?4,
+			cost_cents = ?5,
+			reorder_level = ?6,
+			barcode = ?7,
+			unit = ?8,
+			updated_at = CURRENT_TIMESTAMP
+		WHERE id = ?9
 		`,
 		req.SKU,
 		req.Name,
@@ -562,8 +562,8 @@ func (h *ProductHandler) Deactivate(c *gin.Context) {
 		UPDATE products
 		SET
 			active = FALSE,
-			updated_at = now()
-		WHERE id = $1
+			updated_at = CURRENT_TIMESTAMP
+		WHERE id = ?1
 		`,
 		id,
 	)
@@ -660,7 +660,7 @@ func (h *ProductHandler) AdjustStock(c *gin.Context) {
 		SELECT EXISTS(
 			SELECT 1
 			FROM products
-			WHERE id = $1
+			WHERE id = ?1
 		)
 		`,
 		id,
@@ -692,7 +692,7 @@ func (h *ProductHandler) AdjustStock(c *gin.Context) {
 			`
 			SELECT store_id
 			FROM users
-			WHERE id = $1
+			WHERE id = ?1
 			`,
 			userIDStr,
 		).Scan(&warehouseID)
@@ -728,9 +728,8 @@ func (h *ProductHandler) AdjustStock(c *gin.Context) {
 		`
 		SELECT quantity_on_hand
 		FROM stock_levels
-		WHERE product_id = $1
-		AND warehouse_id = $2
-		FOR UPDATE
+		WHERE product_id = ?1
+		AND warehouse_id = ?2
 		`,
 		id,
 		warehouseID,
@@ -754,7 +753,7 @@ func (h *ProductHandler) AdjustStock(c *gin.Context) {
 				warehouse_id,
 				quantity_on_hand
 			)
-			VALUES ($1, $2, $3)
+			VALUES (?1, ?2, ?3)
 			`,
 			id,
 			warehouseID,
@@ -778,7 +777,7 @@ func (h *ProductHandler) AdjustStock(c *gin.Context) {
 
 		if newQty < 0 {
 			c.JSON(http.StatusConflict, gin.H{
-				"error": "insufficient stock",
+				"error":         "insufficient stock",
 				"current_stock": currentQty,
 				"change_qty":    req.ChangeQty,
 			})
@@ -789,9 +788,9 @@ func (h *ProductHandler) AdjustStock(c *gin.Context) {
 			ctx,
 			`
 			UPDATE stock_levels
-			SET quantity_on_hand = quantity_on_hand + $1
-			WHERE product_id = $2
-			AND warehouse_id = $3
+			SET quantity_on_hand = quantity_on_hand + ?1
+			WHERE product_id = ?2
+			AND warehouse_id = ?3
 			`,
 			req.ChangeQty,
 			id,
@@ -815,9 +814,9 @@ func (h *ProductHandler) AdjustStock(c *gin.Context) {
 		`
 		UPDATE products
 		SET
-			stock_qty = stock_qty + $1,
-			updated_at = now()
-		WHERE id = $2
+			stock_qty = stock_qty + ?1,
+			updated_at = CURRENT_TIMESTAMP
+		WHERE id = ?2
 		`,
 		req.ChangeQty,
 		id,
@@ -859,12 +858,12 @@ func (h *ProductHandler) AdjustStock(c *gin.Context) {
 			created_by
 		)
 		VALUES (
-			$1,
-			$2,
-			$3,
-			$4,
-			$5,
-			$6
+			?1,
+			?2,
+			?3,
+			?4,
+			?5,
+			?6
 		)
 		`,
 		id,
@@ -912,10 +911,10 @@ func (h *ProductHandler) AdjustStock(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"status":         "stock updated",
-		"product_id":     id,
-		"warehouse_id":   warehouseID,
-		"change_qty":     req.ChangeQty,
+		"status":       "stock updated",
+		"product_id":   id,
+		"warehouse_id": warehouseID,
+		"change_qty":   req.ChangeQty,
 	})
 }
 
@@ -924,7 +923,7 @@ func (h *ProductHandler) AdjustStock(c *gin.Context) {
 // ============================================================
 
 type CategoryHandler struct {
-	DB *pgxpool.Pool
+	DB *db.DB
 }
 
 // ============================================================
@@ -1020,7 +1019,7 @@ func (h *CategoryHandler) Create(c *gin.Context) {
 		context.Background(),
 		`
 		INSERT INTO categories (name)
-		VALUES ($1)
+		VALUES (?1)
 		RETURNING id
 		`,
 		req.Name,
