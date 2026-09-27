@@ -3,19 +3,18 @@ package db
 import (
 	"context"
 	"embed"
+	"fmt"
 	"io/fs"
 	"log"
 	"sort"
-
-	"github.com/jackc/pgx/v5/pgxpool"
+	"strings"
 )
 
 //go:embed migrations_files/*.sql
 var embeddedMigrations embed.FS
 
-// RunMigrations applies every .sql file under migrations_files in filename order.
-// It is idempotent: every statement uses IF NOT EXISTS / ON CONFLICT guards.
-func RunMigrations(pool *pgxpool.Pool) error {
+// RunMigrations applies the embedded SQLite schema in filename order.
+func RunMigrations(database *DB) error {
 	entries, err := fs.Glob(embeddedMigrations, "migrations_files/*.sql")
 	if err != nil {
 		return err
@@ -27,8 +26,14 @@ func RunMigrations(pool *pgxpool.Pool) error {
 		if err != nil {
 			return err
 		}
-		if _, err := pool.Exec(context.Background(), string(content)); err != nil {
-			return err
+		for _, statement := range strings.Split(string(content), ";") {
+			statement = strings.TrimSpace(statement)
+			if statement == "" {
+				continue
+			}
+			if _, err := database.Exec(context.Background(), statement); err != nil {
+				return fmt.Errorf("%s: %w", entry, err)
+			}
 		}
 		log.Printf("applied migration: %s", entry)
 	}
