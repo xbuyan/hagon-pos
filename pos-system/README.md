@@ -28,6 +28,8 @@ tried to call them directly.
 - **admin-panel** is what the business owner/admin uses from a laptop or
   browser: manage products & categories, create manager accounts, view sales
   reports, and void sales.
+- Purchase orders can include catalog products or manual description-only
+  lines. Receiving updates inventory only for catalog-linked products.
 - **Receipt printer (not built yet)**: `sales.Create` in the server already
   generates a `receipt_no` for every sale and returns it in the response.
   The plan is a small Go service that watches for new/unprinted sales and
