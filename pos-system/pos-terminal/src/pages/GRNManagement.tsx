@@ -37,6 +37,7 @@ export default function GRNManagement() {
   const [freightStr, setFreightStr] = useState("0");
   const [notes, setNotes] = useState("");
   const [items, setItems] = useState<GRNItem[]>([]);
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
     loadData();
@@ -58,45 +59,68 @@ export default function GRNManagement() {
     setLoading(false);
   }
 
-  const handleAddItem = () => {
-    if (products.length === 0) return;
-    const first = products[0];
-    const newItem: GRNItem = {
+  const createLineItem = (product: Product): GRNItem => ({
       id: `grni-${Date.now()}-${Math.random().toString(36).substring(7)}`,
-      product_id: first.id,
-      product_name: first.name,
+      product_id: product.id,
+      product_name: product.name,
       expected_qty: 20,
       received_qty: 20,
       damaged_qty: 0,
       rejected_qty: 0,
       free_qty: 0,
-      unit_cost_cents: first.cost_cents,
+      unit_cost_cents: product.cost_cents,
       batch_number: `BTH-${new Date().toISOString().slice(2, 7).replace("-", "")}`,
       expiry_date: "2027-12-31",
-      line_total_cents: 20 * first.cost_cents,
-    };
-    setItems([...items, newItem]);
+      line_total_cents: 20 * product.cost_cents,
+  });
+
+  const handleAddItem = () => {
+    const first = products[0];
+    if (!first) {
+      setFormError("Add a product to the catalog before receiving stock.");
+      return;
+    }
+    setFormError(null);
+    setItems((current) => [...current, createLineItem(first)]);
+  };
+
+  const openCreateModal = () => {
+    setFormError(null);
+    setItems(products.length > 0 ? [createLineItem(products[0])] : []);
+    setShowCreateModal(true);
   };
 
   const handleUpdateItem = (index: number, updates: Partial<GRNItem>) => {
-    const updated = [...items];
-    const cur = { ...updated[index], ...updates };
-    cur.line_total_cents = cur.received_qty * cur.unit_cost_cents;
-    updated[index] = cur;
-    setItems(updated);
+    setItems((current) => current.map((item, itemIndex) => {
+      if (itemIndex !== index) return item;
+      const updated = { ...item, ...updates };
+      updated.line_total_cents = updated.received_qty * updated.unit_cost_cents;
+      return updated;
+    }));
   };
 
   const handleRemoveItem = (index: number) => {
-    setItems(items.filter((_, i) => i !== index));
+    setItems((current) => current.filter((_, itemIndex) => itemIndex !== index));
   };
 
   const handleCreateGRN = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!supplierId) {
+      setFormError("Select a supplier before creating the GRN.");
+      return;
+    }
     if (items.length === 0) {
-      alert("Please add at least one line item to the Goods Received Note.");
+      setFormError(products.length === 0
+        ? "Add a product to the catalog before receiving stock."
+        : "Add at least one delivered product to the GRN.");
+      return;
+    }
+    if (items.some((item) => !item.product_id || item.received_qty < 0 || item.unit_cost_cents < 0)) {
+      setFormError("Check each product, received quantity, and unit cost before committing.");
       return;
     }
 
+    setFormError(null);
     const sup = suppliers.find((s) => s.id === supplierId);
     const freightCents = Math.round(parseFloat(freightStr || "0") * 100);
     const totalItemsCents = items.reduce((s, it) => s + it.line_total_cents, 0);
@@ -179,11 +203,7 @@ export default function GRNManagement() {
 
           <button
             style={styles.btnPrimary}
-            onClick={() => {
-              setItems([]);
-              handleAddItem();
-              setShowCreateModal(true);
-            }}
+            onClick={openCreateModal}
           >
             <Plus size={16} />
             <span>Create Offline GRN</span>
@@ -234,11 +254,7 @@ export default function GRNManagement() {
             <p style={{ marginTop: 12, color: "#a1a1aa" }}>No Goods Received Notes created yet.</p>
             <button
               style={{ ...styles.btnPrimary, marginTop: 14 }}
-              onClick={() => {
-                setItems([]);
-                handleAddItem();
-                setShowCreateModal(true);
-              }}
+              onClick={openCreateModal}
             >
               Create First GRN
             </button>
@@ -324,7 +340,7 @@ export default function GRNManagement() {
                   Stock will be incremented immediately and tagged with idempotency key
                 </div>
               </div>
-              <button style={styles.closeBtn} onClick={() => setShowCreateModal(false)}>
+              <button type="button" style={styles.closeBtn} onClick={() => setShowCreateModal(false)}>
                 <X size={18} />
               </button>
             </div>
@@ -337,13 +353,20 @@ export default function GRNManagement() {
                     style={styles.select}
                     value={supplierId}
                     onChange={(e) => setSupplierId(e.target.value)}
+                    required
                   >
+                    <option value="" disabled>Select a supplier</option>
                     {suppliers.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name}
                       </option>
                     ))}
                   </select>
+                  {suppliers.length === 0 && (
+                    <div role="alert" style={styles.formError}>
+                      Add a supplier before creating a GRN.
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -394,10 +417,23 @@ export default function GRNManagement() {
               <div style={styles.itemsSection}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
                   <span style={{ fontSize: 13, fontWeight: 700, color: "#ffffff" }}>Delivered Products Breakdown</span>
-                  <button type="button" style={styles.addItemBtn} onClick={handleAddItem}>
+                  <button
+                    type="button"
+                    style={styles.addItemBtn}
+                    onClick={handleAddItem}
+                    disabled={products.length === 0}
+                  >
                     + Add Delivered Item
                   </button>
                 </div>
+
+                {products.length === 0 ? (
+                  <div role="alert" style={styles.formError}>
+                    No products are available. Create a product in the catalog before recording received stock.
+                  </div>
+                ) : items.length === 0 ? (
+                  <div style={styles.emptyItems}>No products added yet. Use “Add Delivered Item” to start.</div>
+                ) : null}
 
                 <div style={styles.itemsTableWrap}>
                   <table style={styles.subTable}>
@@ -506,6 +542,8 @@ export default function GRNManagement() {
                 </div>
               </div>
 
+              {formError && <div role="alert" style={styles.formError}>{formError}</div>}
+
               <div>
                 <label style={styles.fieldLabel}>Receiving Inspector Notes</label>
                 <input
@@ -524,7 +562,11 @@ export default function GRNManagement() {
                 >
                   Cancel
                 </button>
-                <button type="submit" style={styles.btnPrimary}>
+                <button
+                  type="submit"
+                  style={styles.btnPrimary}
+                  disabled={products.length === 0 || !supplierId || suppliers.length === 0}
+                >
                   Commit GRN &amp; Restock Stock
                 </button>
               </div>
@@ -865,6 +907,20 @@ const styles: Record<string, React.CSSProperties> = {
     color: "#ef4444",
     fontSize: 12,
     fontWeight: 700,
+    cursor: "pointer",
+  },
+  formError: {
+    color: "#fca5a5",
+    backgroundColor: "rgba(239, 68, 68, 0.12)",
+    border: "1px solid rgba(239, 68, 68, 0.3)",
+    borderRadius: 6,
+    padding: "8px 10px",
+    fontSize: 12,
+  },
+  emptyItems: {
+    color: "#a1a1aa",
+    padding: "12px 4px",
+    fontSize: 12,
   },
   itemsTableWrap: {
     overflowX: "auto",
