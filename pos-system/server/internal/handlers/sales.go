@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"pos-server/internal/db"
 
 	"pos-server/internal/models"
 	"pos-server/internal/utils"
@@ -16,7 +16,7 @@ import (
 )
 
 type SaleHandler struct {
-	DB *pgxpool.Pool
+	DB *db.DB
 }
 
 // ============================================================
@@ -80,13 +80,14 @@ func (h *SaleHandler) Create(c *gin.Context) {
 	// Get user's store
 	// ------------------------------------------------------------
 
-	var storeID string
+	var storeID, storeName, cashierName string
 
 	err = tx.QueryRow(ctx, `
-		SELECT store_id
-		FROM users
-		WHERE id = $1
-	`, userIDStr).Scan(&storeID)
+		SELECT u.store_id, COALESCE(s.name, ''), u.name
+		FROM users u
+		LEFT JOIN stores s ON s.id = u.store_id
+		WHERE u.id = ?1
+	`, userIDStr).Scan(&storeID, &storeName, &cashierName)
 
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
@@ -100,6 +101,7 @@ func (h *SaleHandler) Create(c *gin.Context) {
 	// ------------------------------------------------------------
 
 	type lineItem struct {
+		id        string
 		productID string
 		name      string
 		unitPrice int64
@@ -129,8 +131,7 @@ func (h *SaleHandler) Create(c *gin.Context) {
 				stock_qty,
 				active
 			FROM products
-			WHERE id = $1
-			FOR UPDATE
+			WHERE id = ?1
 		`, item.ProductID).Scan(
 			&name,
 			&priceCents,
@@ -196,6 +197,19 @@ func (h *SaleHandler) Create(c *gin.Context) {
 	// Calculate total
 	// ------------------------------------------------------------
 
+	if req.DiscountCents < 0 || req.DiscountCents > subtotal {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "discount must be between zero and the sale subtotal",
+		})
+		return
+	}
+	if req.TaxCents < 0 {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"error": "tax cannot be negative",
+		})
+		return
+	}
+
 	total := subtotal - req.DiscountCents + req.TaxCents
 
 	if total < 0 {
@@ -207,6 +221,8 @@ func (h *SaleHandler) Create(c *gin.Context) {
 	// ------------------------------------------------------------
 
 	var paymentsTotal int64
+	var mpesaTransactionIDs []string
+	mpesaReceipts := make(map[string]string)
 
 	for _, payment := range req.Payments {
 		if payment.AmountCents <= 0 {
@@ -214,6 +230,34 @@ func (h *SaleHandler) Create(c *gin.Context) {
 				"error": "payment amount must be greater than zero",
 			})
 			return
+		}
+
+		if payment.Method == "mpesa" {
+			if payment.Reference == nil || *payment.Reference == "" {
+				c.JSON(http.StatusBadRequest, gin.H{
+					"error": "M-Pesa payments must use a confirmed STK Push transaction",
+				})
+				return
+			}
+			var transactionID string
+			var amountCents int64
+			var mpesaReceipt string
+			err := tx.QueryRow(ctx, `
+				SELECT id, amount_cents, mpesa_receipt
+				FROM mpesa_stk_transactions
+				WHERE id = ?1
+					AND created_by = ?2
+					AND status = 'completed'
+					AND sale_id IS NULL
+			`, *payment.Reference, userIDStr).Scan(&transactionID, &amountCents, &mpesaReceipt)
+			if err != nil || amountCents != payment.AmountCents {
+				c.JSON(http.StatusConflict, gin.H{
+					"error": "M-Pesa payment has not been confirmed for this amount",
+				})
+				return
+			}
+			mpesaTransactionIDs = append(mpesaTransactionIDs, transactionID)
+			mpesaReceipts[transactionID] = mpesaReceipt
 		}
 
 		paymentsTotal += payment.AmountCents
@@ -262,11 +306,16 @@ func (h *SaleHandler) Create(c *gin.Context) {
 	// ------------------------------------------------------------
 
 	var saleID string
+	var createdAt time.Time
 
 	err = tx.QueryRow(ctx, `
 		INSERT INTO sales (
 			receipt_no,
 			cashier_id,
+			store_id,
+			customer_name,
+			customer_phone,
+			notes,
 			subtotal_cents,
 			discount_cents,
 			tax_cents,
@@ -276,20 +325,28 @@ func (h *SaleHandler) Create(c *gin.Context) {
 			change_cents
 		)
 		VALUES (
-			$1,
-			$2,
-			$3,
-			$4,
-			$5,
-			$6,
-			$7,
-			$8,
-			$9
+			?1,
+			?2,
+			?3,
+			?4,
+			?5,
+			?6,
+			?7,
+			?8,
+			?9,
+			?10,
+			?11,
+			?12,
+			?13
 		)
-		RETURNING id
+		RETURNING id, created_at
 	`,
 		receiptNo,
 		userIDStr,
+		storeID,
+		req.CustomerName,
+		req.CustomerPhone,
+		req.Notes,
 		subtotal,
 		req.DiscountCents,
 		req.TaxCents,
@@ -297,7 +354,7 @@ func (h *SaleHandler) Create(c *gin.Context) {
 		firstPaymentMethod,
 		req.AmountTenderedCents,
 		changeCents,
-	).Scan(&saleID)
+	).Scan(&saleID, &createdAt)
 
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
@@ -306,25 +363,47 @@ func (h *SaleHandler) Create(c *gin.Context) {
 		return
 	}
 
+	for _, transactionID := range mpesaTransactionIDs {
+		_, err = tx.Exec(ctx, `
+			UPDATE mpesa_stk_transactions
+			SET sale_id = ?1, updated_at = CURRENT_TIMESTAMP
+			WHERE id = ?2 AND sale_id IS NULL
+		`, saleID, transactionID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{
+				"error": "failed to associate M-Pesa payment with sale",
+			})
+			return
+		}
+	}
+
 	// ============================================================
 	// INSERT PAYMENTS
 	// ============================================================
 
+	payments := make([]models.Payment, 0, len(req.Payments))
 	for _, payment := range req.Payments {
-		_, err = tx.Exec(ctx, `
+		paymentReference := payment.Reference
+		if payment.Method == "mpesa" && payment.Reference != nil {
+			receipt := mpesaReceipts[*payment.Reference]
+			paymentReference = &receipt
+		}
+		var paymentID string
+		err = tx.QueryRow(ctx, `
 			INSERT INTO payments (
 				sale_id,
 				method,
 				amount_cents,
 				reference
 			)
-			VALUES ($1, $2, $3, $4)
+			VALUES (?1, ?2, ?3, ?4)
+			RETURNING id
 		`,
 			saleID,
 			payment.Method,
 			payment.AmountCents,
-			payment.Reference,
-		)
+			paymentReference,
+		).Scan(&paymentID)
 
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{
@@ -332,19 +411,28 @@ func (h *SaleHandler) Create(c *gin.Context) {
 			})
 			return
 		}
+		payments = append(payments, models.Payment{
+			ID:          paymentID,
+			SaleID:      saleID,
+			Method:      payment.Method,
+			AmountCents: payment.AmountCents,
+			Reference:   paymentReference,
+		})
 	}
 
 	// ============================================================
 	// SALE ITEMS + STOCK
 	// ============================================================
 
-	for _, line := range lines {
+	items := make([]models.SaleItem, 0, len(lines))
+	for i := range lines {
+		line := &lines[i]
 
 		// --------------------------------------------------------
 		// Insert sale item
 		// --------------------------------------------------------
 
-		_, err = tx.Exec(ctx, `
+		err = tx.QueryRow(ctx, `
 			INSERT INTO sale_items (
 				sale_id,
 				product_id,
@@ -353,7 +441,8 @@ func (h *SaleHandler) Create(c *gin.Context) {
 				quantity,
 				line_total_cents
 			)
-			VALUES ($1, $2, $3, $4, $5, $6)
+			VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+			RETURNING id
 		`,
 			saleID,
 			line.productID,
@@ -361,7 +450,7 @@ func (h *SaleHandler) Create(c *gin.Context) {
 			line.unitPrice,
 			line.qty,
 			line.lineTotal,
-		)
+		).Scan(&line.id)
 
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{
@@ -369,6 +458,15 @@ func (h *SaleHandler) Create(c *gin.Context) {
 			})
 			return
 		}
+		items = append(items, models.SaleItem{
+			ID:             line.id,
+			SaleID:         saleID,
+			ProductID:      line.productID,
+			ProductName:    line.name,
+			UnitPriceCents: line.unitPrice,
+			Quantity:       line.qty,
+			LineTotalCents: line.lineTotal,
+		})
 
 		// --------------------------------------------------------
 		// Update old product stock
@@ -377,9 +475,9 @@ func (h *SaleHandler) Create(c *gin.Context) {
 		_, err = tx.Exec(ctx, `
 			UPDATE products
 			SET
-				stock_qty = stock_qty - $1,
-				updated_at = now()
-			WHERE id = $2
+				stock_qty = stock_qty - ?1,
+				updated_at = CURRENT_TIMESTAMP
+			WHERE id = ?2
 		`,
 			line.qty,
 			line.productID,
@@ -398,10 +496,10 @@ func (h *SaleHandler) Create(c *gin.Context) {
 
 		result, err := tx.Exec(ctx, `
 			UPDATE stock_levels
-			SET quantity_on_hand = quantity_on_hand - $1
-			WHERE product_id = $2
-			AND warehouse_id = $3
-			AND quantity_on_hand >= $1
+			SET quantity_on_hand = quantity_on_hand - ?1
+			WHERE product_id = ?2
+			AND warehouse_id = ?3
+			AND quantity_on_hand >= ?1
 		`,
 			line.qty,
 			line.productID,
@@ -444,14 +542,14 @@ func (h *SaleHandler) Create(c *gin.Context) {
 				created_by
 			)
 			VALUES (
-				$1,
-				$2,
-				$3,
-				$4,
-				$5,
-				$6,
-				$7,
-				$8
+				?1,
+				?2,
+				?3,
+				?4,
+				?5,
+				?6,
+				?7,
+				?8
 			)
 		`,
 			line.productID,
@@ -500,12 +598,28 @@ func (h *SaleHandler) Create(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusCreated, gin.H{
-		"id":           saleID,
-		"receipt_no":   receiptNo,
-		"subtotal":     subtotal,
-		"total":        total,
-		"change_cents": changeCents,
+	c.JSON(http.StatusCreated, models.Sale{
+		ID:                  saleID,
+		ReceiptNo:           receiptNo,
+		StoreID:             storeID,
+		StoreName:           storeName,
+		CashierID:           userIDStr,
+		CashierName:         cashierName,
+		SubtotalCents:       subtotal,
+		DiscountCents:       req.DiscountCents,
+		TaxCents:            req.TaxCents,
+		TotalCents:          total,
+		PaymentMethod:       firstPaymentMethod,
+		CustomerName:        req.CustomerName,
+		CustomerPhone:       req.CustomerPhone,
+		Notes:               req.Notes,
+		AmountTenderedCents: req.AmountTenderedCents,
+		ChangeCents:         &changeCents,
+		Status:              "completed",
+		Printed:             false,
+		CreatedAt:           createdAt,
+		Items:               items,
+		Payments:            payments,
 	})
 }
 
@@ -536,6 +650,9 @@ func (h *SaleHandler) List(c *gin.Context) {
 			s.change_cents,
 			s.status,
 			s.printed,
+			COALESCE(s.customer_name, ''),
+			COALESCE(s.customer_phone, ''),
+			COALESCE(s.notes, ''),
 			s.created_at
 		FROM sales s
 		JOIN users u ON s.cashier_id = u.id
@@ -609,6 +726,9 @@ func (h *SaleHandler) List(c *gin.Context) {
 			&s.ChangeCents,
 			&s.Status,
 			&s.Printed,
+			&s.CustomerName,
+			&s.CustomerPhone,
+			&s.Notes,
 			&s.CreatedAt,
 		)
 
@@ -658,10 +778,13 @@ func (h *SaleHandler) Get(c *gin.Context) {
 			s.change_cents,
 			s.status,
 			s.printed,
+			COALESCE(s.customer_name, ''),
+			COALESCE(s.customer_phone, ''),
+			COALESCE(s.notes, ''),
 			s.created_at
 		FROM sales s
 		JOIN users u ON s.cashier_id = u.id
-		WHERE s.id = $1
+		WHERE s.id = ?1
 	`,
 		id,
 	).Scan(
@@ -678,6 +801,9 @@ func (h *SaleHandler) Get(c *gin.Context) {
 		&s.ChangeCents,
 		&s.Status,
 		&s.Printed,
+		&s.CustomerName,
+		&s.CustomerPhone,
+		&s.Notes,
 		&s.CreatedAt,
 	)
 
@@ -697,7 +823,7 @@ func (h *SaleHandler) Get(c *gin.Context) {
 			quantity,
 			line_total_cents
 		FROM sale_items
-		WHERE sale_id = $1
+		WHERE sale_id = ?1
 		ORDER BY id
 	`, id)
 
@@ -789,8 +915,7 @@ func (h *SaleHandler) Void(c *gin.Context) {
 	err = tx.QueryRow(ctx, `
 		SELECT status
 		FROM sales
-		WHERE id = $1
-		FOR UPDATE
+		WHERE id = ?1
 	`, id).Scan(&status)
 
 	if err != nil {
@@ -816,7 +941,7 @@ func (h *SaleHandler) Void(c *gin.Context) {
 	err = tx.QueryRow(ctx, `
 		SELECT store_id
 		FROM users
-		WHERE id = $1
+		WHERE id = ?1
 	`, userIDStr).Scan(&storeID)
 
 	if err != nil {
@@ -833,7 +958,7 @@ func (h *SaleHandler) Void(c *gin.Context) {
 	rows, err := tx.Query(ctx, `
 		SELECT product_id, quantity
 		FROM sale_items
-		WHERE sale_id = $1
+		WHERE sale_id = ?1
 	`, id)
 
 	if err != nil {
@@ -880,9 +1005,9 @@ func (h *SaleHandler) Void(c *gin.Context) {
 		_, err = tx.Exec(ctx, `
 			UPDATE products
 			SET
-				stock_qty = stock_qty + $1,
-				updated_at = now()
-			WHERE id = $2
+				stock_qty = stock_qty + ?1,
+				updated_at = CURRENT_TIMESTAMP
+			WHERE id = ?2
 		`,
 			item.qty,
 			item.productID,
@@ -898,9 +1023,9 @@ func (h *SaleHandler) Void(c *gin.Context) {
 		// New stock_levels table.
 		_, err = tx.Exec(ctx, `
 			UPDATE stock_levels
-			SET quantity_on_hand = quantity_on_hand + $1
-			WHERE product_id = $2
-			AND warehouse_id = $3
+			SET quantity_on_hand = quantity_on_hand + ?1
+			WHERE product_id = ?2
+			AND warehouse_id = ?3
 		`,
 			item.qty,
 			item.productID,
@@ -930,14 +1055,14 @@ func (h *SaleHandler) Void(c *gin.Context) {
 				created_by
 			)
 			VALUES (
-				$1,
-				$2,
-				$3,
-				$4,
-				$5,
-				$6,
-				$7,
-				$8
+				?1,
+				?2,
+				?3,
+				?4,
+				?5,
+				?6,
+				?7,
+				?8
 			)
 		`,
 			item.productID,
@@ -965,7 +1090,7 @@ func (h *SaleHandler) Void(c *gin.Context) {
 	_, err = tx.Exec(ctx, `
 		UPDATE sales
 		SET status = 'voided'
-		WHERE id = $1
+		WHERE id = ?1
 	`, id)
 
 	if err != nil {
@@ -1051,8 +1176,7 @@ func (h *SaleHandler) ReturnSale(c *gin.Context) {
 	err = tx.QueryRow(ctx, `
 		SELECT status
 		FROM sales
-		WHERE id = $1
-		FOR UPDATE
+		WHERE id = ?1
 	`, id).Scan(&status)
 
 	if err != nil {
@@ -1078,7 +1202,7 @@ func (h *SaleHandler) ReturnSale(c *gin.Context) {
 	err = tx.QueryRow(ctx, `
 		SELECT store_id
 		FROM users
-		WHERE id = $1
+		WHERE id = ?1
 	`, userIDStr).Scan(&storeID)
 
 	if err != nil {
@@ -1099,8 +1223,8 @@ func (h *SaleHandler) ReturnSale(c *gin.Context) {
 		err = tx.QueryRow(ctx, `
 			SELECT quantity
 			FROM sale_items
-			WHERE sale_id = $1
-			AND product_id = $2
+			WHERE sale_id = ?1
+			AND product_id = ?2
 		`,
 			id,
 			item.ProductID,
@@ -1133,9 +1257,9 @@ func (h *SaleHandler) ReturnSale(c *gin.Context) {
 		_, err = tx.Exec(ctx, `
 			UPDATE products
 			SET
-				stock_qty = stock_qty + $1,
-				updated_at = now()
-			WHERE id = $2
+				stock_qty = stock_qty + ?1,
+				updated_at = CURRENT_TIMESTAMP
+			WHERE id = ?2
 		`,
 			item.Quantity,
 			item.ProductID,
@@ -1154,9 +1278,9 @@ func (h *SaleHandler) ReturnSale(c *gin.Context) {
 
 		_, err = tx.Exec(ctx, `
 			UPDATE stock_levels
-			SET quantity_on_hand = quantity_on_hand + $1
-			WHERE product_id = $2
-			AND warehouse_id = $3
+			SET quantity_on_hand = quantity_on_hand + ?1
+			WHERE product_id = ?2
+			AND warehouse_id = ?3
 		`,
 			item.Quantity,
 			item.ProductID,
@@ -1189,14 +1313,14 @@ func (h *SaleHandler) ReturnSale(c *gin.Context) {
 				created_by
 			)
 			VALUES (
-				$1,
-				$2,
-				$3,
-				$4,
-				$5,
-				$6,
-				$7,
-				$8
+				?1,
+				?2,
+				?3,
+				?4,
+				?5,
+				?6,
+				?7,
+				?8
 			)
 		`,
 			item.ProductID,
@@ -1224,7 +1348,7 @@ func (h *SaleHandler) ReturnSale(c *gin.Context) {
 	_, err = tx.Exec(ctx, `
 		UPDATE sales
 		SET status = 'refunded'
-		WHERE id = $1
+		WHERE id = ?1
 	`, id)
 
 	if err != nil {
@@ -1243,7 +1367,7 @@ func (h *SaleHandler) ReturnSale(c *gin.Context) {
 		id,
 		map[string]interface{}{
 			"reason": req.Reason,
-			"items": req.Items,
+			"items":  req.Items,
 		},
 	)
 
@@ -1285,10 +1409,13 @@ func (h *SaleHandler) PDF(c *gin.Context) {
 			s.change_cents,
 			s.status,
 			s.printed,
+			COALESCE(s.customer_name, ''),
+			COALESCE(s.customer_phone, ''),
+			COALESCE(s.notes, ''),
 			s.created_at
 		FROM sales s
 		JOIN users u ON s.cashier_id = u.id
-		WHERE s.id = $1
+		WHERE s.id = ?1
 	`,
 		id,
 	).Scan(
@@ -1305,6 +1432,9 @@ func (h *SaleHandler) PDF(c *gin.Context) {
 		&s.ChangeCents,
 		&s.Status,
 		&s.Printed,
+		&s.CustomerName,
+		&s.CustomerPhone,
+		&s.Notes,
 		&s.CreatedAt,
 	)
 
@@ -1324,7 +1454,7 @@ func (h *SaleHandler) PDF(c *gin.Context) {
 			quantity,
 			line_total_cents
 		FROM sale_items
-		WHERE sale_id = $1
+		WHERE sale_id = ?1
 		ORDER BY id
 	`, id)
 
