@@ -4,26 +4,34 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"pos-server/internal/db"
-
-	"pos-server/internal/handlers"
-	"pos-server/internal/middleware"
+	"pos-server/internal/ai"
+	"pos-server/internal/auth"
+	"pos-server/internal/customers"
+	"pos-server/internal/integrations/mpesa"
+	"pos-server/internal/platform/database"
+	"pos-server/internal/platform/middleware"
+	"pos-server/internal/pos"
+	"pos-server/internal/procurement"
+	"pos-server/internal/products"
+	"pos-server/internal/reports"
+	"pos-server/internal/sales"
+	"pos-server/internal/users"
 )
 
 func Register(r *gin.Engine, db *db.DB) {
-	auth := &handlers.AuthHandler{DB: db}
-	products := &handlers.ProductHandler{DB: db}
-	categories := &handlers.CategoryHandler{DB: db}
-	sales := &handlers.SaleHandler{DB: db}
-	users := &handlers.UserHandler{DB: db}
-	requisitions := &handlers.RequisitionHandler{DB: db}
-	lpo := &handlers.LPOHandler{DB: db}
-	grns := &handlers.GRNHandler{DB: db}
-	reports := &handlers.ReportHandler{DB: db}
-	mpesa := &handlers.MpesaHandler{DB: db}
-	customers := &handlers.CustomerHandler{DB: db}
-	assistant := &handlers.AssistantHandler{DB: db}
-	cashRegister := &handlers.CashRegisterHandler{DB: db}
+	authHandler := &auth.AuthHandler{DB: db}
+	productHandler := &products.ProductHandler{DB: db}
+	categoryHandler := &products.CategoryHandler{DB: db}
+	saleHandler := &sales.SaleHandler{DB: db}
+	userHandler := &users.UserHandler{DB: db}
+	requisitionHandler := &procurement.RequisitionHandler{DB: db}
+	lpoHandler := &procurement.LPOHandler{DB: db}
+	grnHandler := &procurement.GRNHandler{DB: db}
+	reportHandler := &reports.ReportHandler{DB: db}
+	mpesaHandler := &mpesa.MpesaHandler{DB: db}
+	customerHandler := &customers.CustomerHandler{DB: db}
+	assistantHandler := &ai.AssistantHandler{DB: db}
+	cashRegisterHandler := &pos.CashRegisterHandler{DB: db}
 
 	// Health
 	health := func(c *gin.Context) {
@@ -35,8 +43,8 @@ func Register(r *gin.Engine, db *db.DB) {
 	r.GET("/api/health", health)
 
 	// Authentication
-	r.POST("/api/auth/login", auth.Login)
-	r.POST("/api/mpesa/callback", mpesa.STKCallback)
+	r.POST("/api/auth/login", authHandler.Login)
+	r.POST("/api/mpesa/callback", mpesaHandler.STKCallback)
 
 	// Protected API
 	api := r.Group("/api")
@@ -44,59 +52,59 @@ func Register(r *gin.Engine, db *db.DB) {
 
 	{
 		// Current user
-		api.GET("/me", auth.Me)
-		api.POST("/assistant/chat", assistant.Chat)
+		api.GET("/me", authHandler.Me)
+		api.POST("/assistant/chat", assistantHandler.Chat)
 
 		// Cash register and till sessions
 		tillGroup := api.Group("/tills")
 		tillGroup.Use(middleware.RequireRole("admin", "manager", "cashier"))
-		tillGroup.GET("/active", cashRegister.Active)
-		tillGroup.POST("", cashRegister.Open)
-		tillGroup.POST("/:terminal/movements", cashRegister.Movement)
-		tillGroup.POST("/:id/close", cashRegister.Close)
+		tillGroup.GET("/active", cashRegisterHandler.Active)
+		tillGroup.POST("", cashRegisterHandler.Open)
+		tillGroup.POST("/:terminal/movements", cashRegisterHandler.Movement)
+		tillGroup.POST("/:id/close", cashRegisterHandler.Close)
 
 		// Products
 		api.GET(
 			"/products",
 			middleware.RequireRole("admin", "manager", "cashier", "storekeeper", "procurement"),
-			products.List,
+			productHandler.List,
 		)
 
 		api.POST(
 			"/products",
 			middleware.RequireRole("admin"),
-			products.Create,
+			productHandler.Create,
 		)
 
 		api.PUT(
 			"/products/:id",
 			middleware.RequireRole("admin"),
-			products.Update,
+			productHandler.Update,
 		)
 
 		api.DELETE(
 			"/products/:id",
 			middleware.RequireRole("admin"),
-			products.Deactivate,
+			productHandler.Deactivate,
 		)
 
 		api.PATCH(
 			"/products/:id/stock",
 			middleware.RequireRole("admin", "manager", "storekeeper"),
-			products.AdjustStock,
+			productHandler.AdjustStock,
 		)
 
 		// Categories
 		api.GET(
 			"/categories",
 			middleware.RequireRole("admin", "manager", "cashier", "storekeeper"),
-			categories.List,
+			categoryHandler.List,
 		)
 
 		api.POST(
 			"/categories",
 			middleware.RequireRole("admin"),
-			categories.Create,
+			categoryHandler.Create,
 		)
 
 		// Sales
@@ -106,51 +114,51 @@ func Register(r *gin.Engine, db *db.DB) {
 			salesGroup.POST(
 				"",
 				middleware.RequireRole("admin", "manager", "cashier"),
-				sales.Create,
+				saleHandler.Create,
 			)
 
 			salesGroup.GET(
 				"",
 				middleware.RequireRole("admin", "manager", "cashier"),
-				sales.List,
+				saleHandler.List,
 			)
 
 			salesGroup.GET(
 				"/:id",
 				middleware.RequireRole("admin", "manager", "cashier"),
-				sales.Get,
+				saleHandler.Get,
 			)
 
 			salesGroup.GET(
 				"/:id/pdf",
 				middleware.RequireRole("admin", "manager", "cashier"),
-				sales.PDF,
+				saleHandler.PDF,
 			)
 
 			salesGroup.POST(
 				"/:id/void",
 				middleware.RequireRole("admin", "manager"),
-				sales.Void,
+				saleHandler.Void,
 			)
 
 			salesGroup.POST(
 				"/:id/return",
 				middleware.RequireRole("admin", "manager"),
-				sales.ReturnSale,
+				saleHandler.ReturnSale,
 			)
 		}
 
 		// M-Pesa STK Push
 		mpesaGroup := api.Group("/mpesa")
 		mpesaGroup.Use(middleware.RequireRole("admin", "manager", "cashier"))
-		mpesaGroup.POST("/stk", mpesa.StartSTKPush)
-		mpesaGroup.GET("/stk/:id", mpesa.STKStatus)
+		mpesaGroup.POST("/stk", mpesaHandler.StartSTKPush)
+		mpesaGroup.GET("/stk/:id", mpesaHandler.STKStatus)
 
 		// Customers
 		customerGroup := api.Group("/customers")
 		customerGroup.Use(middleware.RequireRole("admin", "manager", "cashier"))
-		customerGroup.GET("", customers.List)
-		customerGroup.POST("", customers.Create)
+		customerGroup.GET("", customerHandler.List)
+		customerGroup.POST("", customerHandler.Create)
 
 		// Users
 		adminGroup := api.Group("")
@@ -159,32 +167,32 @@ func Register(r *gin.Engine, db *db.DB) {
 		{
 			adminGroup.GET(
 				"/users",
-				users.List,
+				userHandler.List,
 			)
 
 			adminGroup.POST(
 				"/users",
-				users.Create,
+				userHandler.Create,
 			)
 
 			adminGroup.PATCH(
 				"/users/:id/active",
-				users.SetActive,
+				userHandler.SetActive,
 			)
 
 			adminGroup.GET(
 				"/users/roles",
-				users.ListRoles,
+				userHandler.ListRoles,
 			)
 
 			adminGroup.GET(
 				"/users/stores",
-				users.ListStores,
+				userHandler.ListStores,
 			)
 
 			adminGroup.POST(
 				"/users/stores",
-				users.CreateStore,
+				userHandler.CreateStore,
 			)
 		}
 
@@ -195,31 +203,31 @@ func Register(r *gin.Engine, db *db.DB) {
 			reqGroup.POST(
 				"",
 				middleware.RequireRole("admin", "manager"),
-				requisitions.Create,
+				requisitionHandler.Create,
 			)
 
 			reqGroup.GET(
 				"",
 				middleware.RequireRole("admin", "manager"),
-				requisitions.List,
+				requisitionHandler.List,
 			)
 
 			reqGroup.GET(
 				"/:id",
 				middleware.RequireRole("admin", "manager"),
-				requisitions.Get,
+				requisitionHandler.Get,
 			)
 
 			reqGroup.PUT(
 				"/:id",
 				middleware.RequireRole("admin", "manager"),
-				requisitions.Update,
+				requisitionHandler.Update,
 			)
 
 			reqGroup.POST(
 				"/:id/:action",
 				middleware.RequireRole("admin", "manager"),
-				requisitions.TransitionWorkflow,
+				requisitionHandler.TransitionWorkflow,
 			)
 		}
 
@@ -230,51 +238,51 @@ func Register(r *gin.Engine, db *db.DB) {
 			lpoGroup.POST(
 				"",
 				middleware.RequireRole("admin"),
-				lpo.Create,
+				lpoHandler.Create,
 			)
 
 			lpoGroup.GET(
 				"",
 				middleware.RequireRole("admin", "manager"),
-				lpo.List,
+				lpoHandler.List,
 			)
 
 			lpoGroup.GET(
 				"/:id",
 				middleware.RequireRole("admin", "manager"),
-				lpo.Get,
+				lpoHandler.Get,
 			)
 
 			lpoGroup.GET(
 				"/:id/pdf",
 				middleware.RequireRole("admin", "manager"),
-				lpo.PDF,
+				lpoHandler.PDF,
 			)
 
 			lpoGroup.POST(
 				"/:id/send",
 				middleware.RequireRole("admin"),
-				lpo.Send,
+				lpoHandler.Send,
 			)
 
 			lpoGroup.POST(
 				"/:id/receive",
 				middleware.RequireRole("admin", "manager"),
-				lpo.ReceiveGoods,
+				lpoHandler.ReceiveGoods,
 			)
 
 			lpoGroup.POST(
 				"/:id/cancel",
 				middleware.RequireRole("admin"),
-				lpo.Cancel,
+				lpoHandler.Cancel,
 			)
 		}
 
 		// Direct goods receiving
 		grnGroup := api.Group("/grns")
 		grnGroup.Use(middleware.RequireRole("admin", "manager", "storekeeper", "procurement"))
-		grnGroup.GET("", grns.List)
-		grnGroup.POST("", grns.Create)
+		grnGroup.GET("", grnHandler.List)
+		grnGroup.POST("", grnHandler.Create)
 
 		// Suppliers
 		supGroup := api.Group("/suppliers")
@@ -283,19 +291,19 @@ func Register(r *gin.Engine, db *db.DB) {
 			supGroup.GET(
 				"",
 				middleware.RequireRole("admin", "manager", "storekeeper", "procurement"),
-				lpo.ListSuppliers,
+				lpoHandler.ListSuppliers,
 			)
 
 			supGroup.POST(
 				"",
 				middleware.RequireRole("admin"),
-				lpo.CreateSupplier,
+				lpoHandler.CreateSupplier,
 			)
 
 			supGroup.GET(
 				"/performance",
 				middleware.RequireRole("admin", "manager"),
-				lpo.SupplierPerformance,
+				lpoHandler.SupplierPerformance,
 			)
 		}
 
@@ -306,37 +314,37 @@ func Register(r *gin.Engine, db *db.DB) {
 			repGroup.GET(
 				"/stock-valuation",
 				middleware.RequireRole("admin", "manager"),
-				reports.StockValuation,
+				reportHandler.StockValuation,
 			)
 
 			repGroup.GET(
 				"/stock-turnover",
 				middleware.RequireRole("admin", "manager"),
-				reports.StockTurnover,
+				reportHandler.StockTurnover,
 			)
 
 			repGroup.GET(
 				"/slow-moving",
 				middleware.RequireRole("admin", "manager"),
-				reports.SlowMovingStock,
+				reportHandler.SlowMovingStock,
 			)
 
 			repGroup.GET(
 				"/abc-analysis",
 				middleware.RequireRole("admin", "manager"),
-				reports.ABCAnalysis,
+				reportHandler.ABCAnalysis,
 			)
 
 			repGroup.GET(
 				"/reorder-suggestions",
 				middleware.RequireRole("admin", "manager"),
-				reports.ReorderSuggestions,
+				reportHandler.ReorderSuggestions,
 			)
 
 			repGroup.GET(
 				"/sales-analysis",
 				middleware.RequireRole("admin", "manager"),
-				reports.SalesAnalysis,
+				reportHandler.SalesAnalysis,
 			)
 		}
 	}
