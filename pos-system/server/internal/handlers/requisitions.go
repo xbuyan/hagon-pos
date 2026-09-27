@@ -6,15 +6,14 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	//"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"pos-server/internal/db"
 
 	"pos-server/internal/models"
 	"pos-server/internal/utils"
 )
 
 type RequisitionHandler struct {
-	DB *pgxpool.Pool
+	DB *db.DB
 }
 
 type prItemInput struct {
@@ -51,7 +50,7 @@ func (h *RequisitionHandler) Create(c *gin.Context) {
 	var prID string
 	err = tx.QueryRow(ctx, `
 		INSERT INTO purchase_requisitions (requested_by, store_id, status, notes)
-		VALUES ($1, $2, 'draft', $3)
+		VALUES (?1, ?2, 'draft', ?3)
 		RETURNING id`,
 		userIDStr, req.StoreID, req.Notes,
 	).Scan(&prID)
@@ -63,7 +62,7 @@ func (h *RequisitionHandler) Create(c *gin.Context) {
 	for _, item := range req.Items {
 		_, err = tx.Exec(ctx, `
 			INSERT INTO purchase_requisition_items (pr_id, product_id, quantity_requested, estimated_unit_cost)
-			VALUES ($1, $2, $3, $4)`,
+			VALUES (?1, ?2, ?3, ?4)`,
 			prID, item.ProductID, item.QuantityRequested, item.EstimatedUnitCost)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -92,7 +91,7 @@ func (h *RequisitionHandler) List(c *gin.Context) {
 	`
 	args := []interface{}{}
 	if status != "" {
-		query += " WHERE pr.status = $1"
+		query += " WHERE pr.status = ?1"
 		args = append(args, status)
 	}
 	query += " ORDER BY pr.created_at DESC"
@@ -129,7 +128,7 @@ func (h *RequisitionHandler) Get(c *gin.Context) {
 		FROM purchase_requisitions pr
 		JOIN users u ON pr.requested_by = u.id
 		JOIN stores s ON pr.store_id = s.id
-		WHERE pr.id = $1`, id,
+		WHERE pr.id = ?1`, id,
 	).Scan(&pr.ID, &pr.RequestedBy, &pr.RequestedByName, &pr.StoreID, &pr.StoreName, &pr.Status, &pr.Notes, &pr.CreatedAt)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "requisition not found"})
@@ -140,7 +139,7 @@ func (h *RequisitionHandler) Get(c *gin.Context) {
 		SELECT pri.id, pri.pr_id, pri.product_id, p.name as product_name, pri.quantity_requested, pri.estimated_unit_cost
 		FROM purchase_requisition_items pri
 		JOIN products p ON pri.product_id = p.id
-		WHERE pri.pr_id = $1`, id)
+		WHERE pri.pr_id = ?1`, id)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -183,7 +182,7 @@ func (h *RequisitionHandler) Update(c *gin.Context) {
 	defer tx.Rollback(ctx)
 
 	var status string
-	err = tx.QueryRow(ctx, `SELECT status FROM purchase_requisitions WHERE id = $1 FOR UPDATE`, id).Scan(&status)
+	err = tx.QueryRow(ctx, `SELECT status FROM purchase_requisitions WHERE id = ?1`, id).Scan(&status)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "requisition not found"})
 		return
@@ -196,8 +195,8 @@ func (h *RequisitionHandler) Update(c *gin.Context) {
 
 	_, err = tx.Exec(ctx, `
 		UPDATE purchase_requisitions
-		SET store_id = $1, notes = $2, created_at = now()
-		WHERE id = $3`,
+		SET store_id = ?1, notes = ?2, created_at = CURRENT_TIMESTAMP
+		WHERE id = ?3`,
 		req.StoreID, req.Notes, id)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -205,7 +204,7 @@ func (h *RequisitionHandler) Update(c *gin.Context) {
 	}
 
 	// Recreate items
-	_, err = tx.Exec(ctx, `DELETE FROM purchase_requisition_items WHERE pr_id = $1`, id)
+	_, err = tx.Exec(ctx, `DELETE FROM purchase_requisition_items WHERE pr_id = ?1`, id)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -214,7 +213,7 @@ func (h *RequisitionHandler) Update(c *gin.Context) {
 	for _, item := range req.Items {
 		_, err = tx.Exec(ctx, `
 			INSERT INTO purchase_requisition_items (pr_id, product_id, quantity_requested, estimated_unit_cost)
-			VALUES ($1, $2, $3, $4)`,
+			VALUES (?1, ?2, ?3, ?4)`,
 			id, item.ProductID, item.QuantityRequested, item.EstimatedUnitCost)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -248,7 +247,7 @@ func (h *RequisitionHandler) TransitionWorkflow(c *gin.Context) {
 	defer tx.Rollback(ctx)
 
 	var currentStatus string
-	err = tx.QueryRow(ctx, `SELECT status FROM purchase_requisitions WHERE id = $1 FOR UPDATE`, id).Scan(&currentStatus)
+	err = tx.QueryRow(ctx, `SELECT status FROM purchase_requisitions WHERE id = ?1`, id).Scan(&currentStatus)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "requisition not found"})
 		return
@@ -279,7 +278,7 @@ func (h *RequisitionHandler) TransitionWorkflow(c *gin.Context) {
 		return
 	}
 
-	_, err = tx.Exec(ctx, `UPDATE purchase_requisitions SET status = $1 WHERE id = $2`, nextStatus, id)
+	_, err = tx.Exec(ctx, `UPDATE purchase_requisitions SET status = ?1 WHERE id = ?2`, nextStatus, id)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -307,7 +306,7 @@ func (h *RequisitionHandler) AutoDraftLowStock(ctx context.Context, adminUserID 
 	rows, err := h.DB.Query(ctx, `
 		SELECT p.id, p.name, p.cost_cents, COALESCE(sl.quantity_on_hand, 0) as qty, p.reorder_level
 		FROM products p
-		LEFT JOIN stock_levels sl ON p.id = sl.product_id AND sl.warehouse_id = $1
+		LEFT JOIN stock_levels sl ON p.id = sl.product_id AND sl.warehouse_id = ?1
 		WHERE p.active = TRUE AND COALESCE(sl.quantity_on_hand, 0) <= p.reorder_level
 		AND p.id NOT IN (
 			SELECT pri.product_id
@@ -356,7 +355,7 @@ func (h *RequisitionHandler) AutoDraftLowStock(ctx context.Context, adminUserID 
 	var prID string
 	err = tx.QueryRow(ctx, `
 		INSERT INTO purchase_requisitions (requested_by, store_id, status, notes)
-		VALUES ($1, $2, 'draft', 'Auto-generated for low-stock products')
+		VALUES (?1, ?2, 'draft', 'Auto-generated for low-stock products')
 		RETURNING id`,
 		adminUserID, storeID,
 	).Scan(&prID)
@@ -367,7 +366,7 @@ func (h *RequisitionHandler) AutoDraftLowStock(ctx context.Context, adminUserID 
 	for _, it := range items {
 		_, err = tx.Exec(ctx, `
 			INSERT INTO purchase_requisition_items (pr_id, product_id, quantity_requested, estimated_unit_cost)
-			VALUES ($1, $2, $3, $4)`,
+			VALUES (?1, ?2, ?3, ?4)`,
 			prID, it.productID, it.qtyNeeded, it.estimatedUnitCost)
 		if err != nil {
 			return err
