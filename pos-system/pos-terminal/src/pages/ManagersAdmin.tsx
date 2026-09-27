@@ -19,6 +19,8 @@ export default function ManagersAdmin() {
   const [roles, setRoles] = useState<RoleInfo[]>([]);
   const [stores, setStores] = useState<Store[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<"staff" | "stores" | "roles">("staff");
   const [showStaffModal, setShowStaffModal] = useState(false);
@@ -35,15 +37,22 @@ export default function ManagersAdmin() {
 
   async function loadAll() {
     setLoading(true);
-    const [uList, rList, sList] = await Promise.all([
-      DataService.getUsers(),
-      DataService.getRoles(),
-      DataService.getStores(),
-    ]);
-    setUsers(uList);
-    setRoles(rList);
-    setStores(sList);
-    setLoading(false);
+    setLoadError(null);
+    try {
+      const [uList, rList, sList] = await Promise.all([
+        DataService.getUsers(),
+        DataService.getRoles(),
+        DataService.getStores(),
+      ]);
+      setUsers(uList);
+      setRoles(rList);
+      setStores(sList);
+    } catch (error) {
+      console.error("Failed to load staff administration data:", error);
+      setLoadError("Could not load staff, roles, or stores. Please retry.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   const handleCreateStaff = async (userData: {
@@ -53,13 +62,25 @@ export default function ManagersAdmin() {
     role_id: string;
     store_id: string;
   }) => {
-    await DataService.createUser(userData);
-    loadAll();
+    setActionError(null);
+    try {
+      await DataService.createUser(userData);
+      await loadAll();
+    } catch (error) {
+      console.error("Failed to create staff account:", error);
+      throw error;
+    }
   };
 
   const handleToggleUserActive = async (u: User) => {
-    await DataService.toggleUserActive(u.id, u.active);
-    loadAll();
+    setActionError(null);
+    try {
+      await DataService.toggleUserActive(u.id, u.active);
+      await loadAll();
+    } catch (error) {
+      console.error("Failed to update staff account:", error);
+      setActionError("Could not update this account. Please try again.");
+    }
   };
 
   const handleCreateStore = async (e: React.FormEvent) => {
@@ -82,6 +103,15 @@ export default function ManagersAdmin() {
 
   return (
     <div style={styles.container}>
+      {loadError && (
+        <div role="alert" style={styles.errorText}>
+          {loadError}{" "}
+          <button type="button" style={styles.retryBtn} onClick={() => void loadAll()}>
+            Retry
+          </button>
+        </div>
+      )}
+      {actionError && <div role="alert" style={styles.errorText}>{actionError}</div>}
       {/* Top Header */}
       <div style={styles.topHeader}>
         <div>
@@ -171,6 +201,9 @@ export default function ManagersAdmin() {
               </thead>
               <tbody>
                 {users.map((u) => {
+                  const roleLabel = (u.role_name || u.role || u.role_id?.replace(/^role-/, "") || "unknown")
+                    .toString()
+                    .toLowerCase();
                   return (
                     <tr key={u.id} style={styles.tableRow}>
                       <td style={styles.td}>
@@ -188,14 +221,14 @@ export default function ManagersAdmin() {
                         <span
                           style={{
                             ...styles.roleBadge,
-                            ...(u.role === "admin"
+                            ...(roleLabel === "admin"
                               ? styles.roleBadgeAdmin
-                              : u.role === "manager"
+                              : roleLabel === "manager"
                               ? styles.roleBadgeManager
                               : styles.roleBadgeCashier),
                           }}
                         >
-                          {u.role.toUpperCase()}
+                          {roleLabel.toUpperCase()}
                         </span>
                       </td>
 
@@ -224,7 +257,7 @@ export default function ManagersAdmin() {
                             ...styles.toggleBtn,
                             ...(u.active ? styles.toggleBtnDisable : styles.toggleBtnEnable),
                           }}
-                          onClick={() => handleToggleUserActive(u)}
+                          onClick={() => void handleToggleUserActive(u)}
                         >
                           {u.active ? "Disable Account" : "Re-Enable"}
                         </button>
@@ -691,5 +724,12 @@ const styles: Record<string, React.CSSProperties> = {
     padding: 40,
     textAlign: "center",
     color: "#71717a",
+  },
+  retryBtn: {
+    marginLeft: 8,
+    color: "#f4f4f5",
+    textDecoration: "underline",
+    background: "transparent",
+    cursor: "pointer",
   },
 };
