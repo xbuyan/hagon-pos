@@ -365,13 +365,9 @@ export const DataService = {
   // USERS & STAFF
   // --------------------------------------------------------------------------
   async getUsers(): Promise<User[]> {
-    try {
-      const res = await api.get<User[]>("/users", { timeout: 3500 });
-      setLocal(K_USERS, res.data);
-      return res.data;
-    } catch {
-      return getLocal<User[]>(K_USERS, INITIAL_USERS);
-    }
+    const res = await api.get<User[]>("/users", { timeout: 3500 });
+    setLocal(K_USERS, res.data);
+    return res.data;
   },
 
   async createUser(userData: {
@@ -381,49 +377,15 @@ export const DataService = {
     role_id: string;
     store_id: string;
   }): Promise<User> {
-    try {
-      const res = await api.post("/users", userData);
-      const created = res.data as User;
-      const local = getLocal<User[]>(K_USERS, INITIAL_USERS);
-      setLocal(K_USERS, [...local, created]);
-      return created;
-    } catch {
-      const roleMap: Record<string, any> = {
-        "role-admin": "admin",
-        "role-manager": "manager",
-        "role-cashier": "cashier",
-        "role-procurement": "procurement",
-        admin: "admin",
-        manager: "manager",
-        cashier: "cashier",
-      };
-      const stores = getLocal<Store[]>(K_STORES, INITIAL_STORES);
-      const store = stores.find((s) => s.id === userData.store_id);
-
-      const newUser: User = {
-        id: `usr-${Date.now()}`,
-        name: userData.name,
-        email: userData.email,
-        role: roleMap[userData.role_id] || "cashier",
-        role_id: userData.role_id,
-        role_name: userData.role_id.replace("role-", ""),
-        store_id: userData.store_id,
-        store_name: store ? store.name : "Main Flagship Store",
-        active: true,
-        created_at: new Date().toISOString(),
-      };
-      const local = getLocal<User[]>(K_USERS, INITIAL_USERS);
-      setLocal(K_USERS, [...local, newUser]);
-      return newUser;
-    }
+    const res = await api.post<User>("/users", userData);
+    const created = res.data;
+    const local = getLocal<User[]>(K_USERS, INITIAL_USERS);
+    setLocal(K_USERS, [...local, created]);
+    return created;
   },
 
   async toggleUserActive(id: string, currentActive: boolean): Promise<void> {
-    try {
-      await api.patch(`/users/${id}/active`, { active: !currentActive });
-    } catch {
-      // fallback
-    }
+    await api.patch(`/users/${id}/active`, { active: !currentActive });
     const local = getLocal<User[]>(K_USERS, INITIAL_USERS);
     const updated = local.map((u) =>
       u.id === id ? { ...u, active: !currentActive } : u
@@ -432,28 +394,14 @@ export const DataService = {
   },
 
   async getRoles(): Promise<RoleInfo[]> {
-    try {
-      const res = await api.get<RoleInfo[]>("/users/roles", { timeout: 3500 });
-      return res.data;
-    } catch {
-      return [
-        { id: "role-admin", name: "admin", description: "Full administrator privileges" },
-        { id: "role-manager", name: "manager", description: "Store manager for sales & stock" },
-        { id: "role-cashier", name: "cashier", description: "Cashier handling POS till transactions" },
-        { id: "role-procurement", name: "procurement", description: "Procurement & Purchase orders" },
-        { id: "role-storekeeper", name: "storekeeper", description: "Storekeeper inventory management" },
-      ];
-    }
+    const res = await api.get<RoleInfo[]>("/users/roles", { timeout: 3500 });
+    return res.data;
   },
 
   async getStores(): Promise<Store[]> {
-    try {
-      const res = await api.get<Store[]>("/users/stores", { timeout: 3500 });
-      setLocal(K_STORES, res.data);
-      return res.data;
-    } catch {
-      return getLocal<Store[]>(K_STORES, INITIAL_STORES);
-    }
+    const res = await api.get<Store[]>("/users/stores", { timeout: 3500 });
+    setLocal(K_STORES, res.data);
+    return res.data;
   },
 
   async createStore(name: string, location: string): Promise<Store> {
