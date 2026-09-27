@@ -29,31 +29,34 @@ func GenerateReceiptPDF(sale models.Sale, storeName, receiptFooter string) ([]by
 		Size:    gofpdf.SizeType{Wd: width, Ht: dynamicHeight},
 	})
 
-	pdf.SetMargins(4, 6, 4)
+	pdf.SetMargins(5, 7, 5)
 	pdf.AddPage()
 
 	// Title / Header
 	pdf.SetFont("Helvetica", "B", 12)
-	pdf.CellFormat(width-8, 6, storeName, "", 1, "C", false, 0, "")
+	pdf.CellFormat(width-10, 6, storeName, "", 1, "C", false, 0, "")
 	pdf.SetFont("Helvetica", "", 8)
-	pdf.CellFormat(width-8, 4, "Point of Sale Receipt", "", 1, "C", false, 0, "")
+	pdf.CellFormat(width-10, 4, "Point of Sale Receipt", "", 1, "C", false, 0, "")
 	pdf.Ln(2)
 
 	// Details
 	pdf.SetFont("Helvetica", "", 7)
-	pdf.CellFormat(width-8, 3.5, fmt.Sprintf("Receipt: %s", sale.ReceiptNo), "", 1, "L", false, 0, "")
-	pdf.CellFormat(width-8, 3.5, fmt.Sprintf("Date: %s", sale.CreatedAt.Format("2006-01-02 15:04")), "", 1, "L", false, 0, "")
-	pdf.CellFormat(width-8, 3.5, fmt.Sprintf("Cashier: %s", sale.CashierName), "", 1, "L", false, 0, "")
-	pdf.CellFormat(width-8, 3.5, fmt.Sprintf("Status: %s", sale.Status), "", 1, "L", false, 0, "")
+	pdf.CellFormat(width-10, 3.5, fmt.Sprintf("Receipt: %s", sale.ReceiptNo), "", 1, "L", false, 0, "")
+	pdf.CellFormat(width-10, 3.5, fmt.Sprintf("Date: %s", sale.CreatedAt.Format("2006-01-02 15:04")), "", 1, "L", false, 0, "")
+	pdf.CellFormat(width-10, 3.5, fmt.Sprintf("Cashier: %s", sale.CashierName), "", 1, "L", false, 0, "")
+	if sale.CustomerName != "" {
+		pdf.CellFormat(width-10, 3.5, fmt.Sprintf("Customer: %s", sale.CustomerName), "", 1, "L", false, 0, "")
+	}
+	pdf.CellFormat(width-10, 3.5, fmt.Sprintf("Status: %s", sale.Status), "", 1, "L", false, 0, "")
 	pdf.Ln(2)
 
 	// Divider
-	pdf.Line(4, pdf.GetY(), width-4, pdf.GetY())
+	pdf.Line(5, pdf.GetY(), width-5, pdf.GetY())
 	pdf.Ln(1)
 
 	// Item headers
 	pdf.SetFont("Helvetica", "B", 7)
-	pdf.CellFormat(38, 4, "Item", "", 0, "L", false, 0, "")
+	pdf.CellFormat(36, 4, "Item", "", 0, "L", false, 0, "")
 	pdf.CellFormat(10, 4, "Qty", "", 0, "C", false, 0, "")
 	pdf.CellFormat(24, 4, "Total", "", 1, "R", false, 0, "")
 	pdf.SetFont("Helvetica", "", 7)
@@ -64,30 +67,30 @@ func GenerateReceiptPDF(sale models.Sale, storeName, receiptFooter string) ([]by
 		if len(name) > 24 {
 			name = name[:21] + "..."
 		}
-		pdf.CellFormat(38, 4.5, name, "", 0, "L", false, 0, "")
+		pdf.CellFormat(36, 4.5, name, "", 0, "L", false, 0, "")
 		pdf.CellFormat(10, 4.5, strconv.Itoa(item.Quantity), "", 0, "C", false, 0, "")
 		pdf.CellFormat(24, 4.5, formatMoneyKES(item.LineTotalCents), "", 1, "R", false, 0, "")
 	}
 	pdf.Ln(1)
-	pdf.Line(4, pdf.GetY(), width-4, pdf.GetY())
+	pdf.Line(5, pdf.GetY(), width-5, pdf.GetY())
 	pdf.Ln(1)
 
 	// Totals
 	pdf.SetFont("Helvetica", "", 7)
-	pdf.CellFormat(48, 4, "Subtotal:", "", 0, "R", false, 0, "")
+	pdf.CellFormat(46, 4, "Subtotal:", "", 0, "R", false, 0, "")
 	pdf.CellFormat(24, 4, formatMoneyKES(sale.SubtotalCents), "", 1, "R", false, 0, "")
 
 	if sale.DiscountCents > 0 {
-		pdf.CellFormat(48, 4, "Discount:", "", 0, "R", false, 0, "")
+		pdf.CellFormat(46, 4, "Discount:", "", 0, "R", false, 0, "")
 		pdf.CellFormat(24, 4, "-"+formatMoneyKES(sale.DiscountCents), "", 1, "R", false, 0, "")
 	}
 	if sale.TaxCents > 0 {
-		pdf.CellFormat(48, 4, "Tax (16%):", "", 0, "R", false, 0, "")
+		pdf.CellFormat(46, 4, "Tax (16%):", "", 0, "R", false, 0, "")
 		pdf.CellFormat(24, 4, formatMoneyKES(sale.TaxCents), "", 1, "R", false, 0, "")
 	}
 
 	pdf.SetFont("Helvetica", "B", 8)
-	pdf.CellFormat(48, 5, "Total:", "", 0, "R", false, 0, "")
+	pdf.CellFormat(46, 5, "Total:", "", 0, "R", false, 0, "")
 	pdf.CellFormat(24, 5, formatMoneyKES(sale.TotalCents), "", 1, "R", false, 0, "")
 	pdf.SetFont("Helvetica", "", 7)
 
@@ -97,20 +100,20 @@ func GenerateReceiptPDF(sale models.Sale, storeName, receiptFooter string) ([]by
 		if p.Reference != nil && *p.Reference != "" {
 			ref = fmt.Sprintf(" (%s)", *p.Reference)
 		}
-		pdf.CellFormat(48, 4, fmt.Sprintf("Paid [%s%s]:", p.Method, ref), "", 0, "R", false, 0, "")
+		pdf.CellFormat(46, 4, fmt.Sprintf("Paid [%s%s]:", p.Method, ref), "", 0, "R", false, 0, "")
 		pdf.CellFormat(24, 4, formatMoneyKES(p.AmountCents), "", 1, "R", false, 0, "")
 	}
 
 	if sale.ChangeCents != nil && *sale.ChangeCents > 0 {
-		pdf.CellFormat(48, 4, "Change:", "", 0, "R", false, 0, "")
+		pdf.CellFormat(46, 4, "Change:", "", 0, "R", false, 0, "")
 		pdf.CellFormat(24, 4, formatMoneyKES(*sale.ChangeCents), "", 1, "R", false, 0, "")
 	}
 	pdf.Ln(4)
 
 	// Footer
 	pdf.SetFont("Helvetica", "I", 7)
-	pdf.CellFormat(width-8, 3, receiptFooter, "", 1, "C", false, 0, "")
-	pdf.CellFormat(width-8, 3, "Powered by Hagon POS", "", 1, "C", false, 0, "")
+	pdf.CellFormat(width-10, 3, receiptFooter, "", 1, "C", false, 0, "")
+	pdf.CellFormat(width-10, 3, "Powered by Hagon POS", "", 1, "C", false, 0, "")
 
 	var buf bytes.Buffer
 	err := pdf.Output(&buf)
