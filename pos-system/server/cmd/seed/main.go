@@ -9,10 +9,9 @@ import (
 	"log"
 	"unicode/utf8"
 
-	"github.com/joho/godotenv"
-
-	"pos-server/internal/db"
-	"pos-server/internal/utils"
+	"pos-server/internal/auth"
+	"pos-server/internal/platform/config"
+	"pos-server/internal/platform/database"
 )
 
 func main() {
@@ -28,7 +27,7 @@ func main() {
 		log.Fatal("password must be at least 8 characters")
 	}
 
-	_ = godotenv.Load(".env")
+	config.LoadEnvFile()
 
 	pool, err := db.Connect()
 	if err != nil {
@@ -40,7 +39,7 @@ func main() {
 		log.Fatalf("migrations: %v", err)
 	}
 
-	hash, err := utils.HashPassword(*password)
+	hash, err := auth.HashPassword(*password)
 	if err != nil {
 		log.Fatalf("hash password: %v", err)
 	}

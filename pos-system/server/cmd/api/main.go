@@ -9,36 +9,32 @@ import (
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
-	"github.com/joho/godotenv"
-
-	"pos-server/internal/db"
-	"pos-server/internal/handlers"
+	"pos-server/internal/platform/cache"
+	"pos-server/internal/platform/config"
+	database "pos-server/internal/platform/database"
+	"pos-server/internal/procurement"
 	"pos-server/internal/routes"
-	"pos-server/internal/utils"
 )
 
 func main() {
-	// Load .env if present (ignored in production where env vars are injected)
-	if err := godotenv.Load(".env"); err != nil {
-		log.Println("no .env file found, relying on system environment variables")
-	}
+	config.LoadEnvFile()
 	log.Printf("Gemini assistant configured: %t", strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) != "")
 
-	pool, err := db.Connect()
+	pool, err := database.Connect()
 	if err != nil {
 		log.Fatalf("failed to connect to database: %v", err)
 	}
 	defer pool.Close()
 
-	if err := db.RunMigrations(pool); err != nil {
+	if err := database.RunMigrations(pool); err != nil {
 		log.Fatalf("failed to run migrations: %v", err)
 	}
 
 	// Initialize Redis / in-memory cache
-	utils.InitCache()
+	cache.InitCache()
 
 	// Launch scheduled goroutine for low stock checks & auto requisition drafting
-	reqHandler := &handlers.RequisitionHandler{DB: pool}
+	reqHandler := &procurement.RequisitionHandler{DB: pool}
 	go func() {
 		// Wait a bit on startup
 		time.Sleep(10 * time.Second)
@@ -70,16 +66,7 @@ func main() {
 
 	router := gin.Default()
 
-	allowedOrigins := make(map[string]struct{})
-	origins := os.Getenv("FRONTEND_ORIGINS")
-	if origins == "" {
-		origins = "http://localhost:1420,http://127.0.0.1:1420,http://localhost:3000,tauri://localhost,http://tauri.localhost"
-	}
-	for _, origin := range strings.Split(origins, ",") {
-		if trimmed := strings.TrimSpace(origin); trimmed != "" {
-			allowedOrigins[trimmed] = struct{}{}
-		}
-	}
+	allowedOrigins := config.FrontendOrigins()
 
 	router.Use(cors.New(cors.Config{
 		AllowOriginFunc: func(origin string) bool {
@@ -93,10 +80,7 @@ func main() {
 
 	routes.Register(router, pool)
 
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
-	}
+	port := config.Port()
 
 	log.Printf("pos-server listening on :%s", port)
 	if err := router.Run(":" + port); err != nil {
