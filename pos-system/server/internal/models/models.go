@@ -191,7 +191,7 @@ type PurchaseRequisition struct {
 type LPOItem struct {
 	ID               string `json:"id"`
 	LPOID            string `json:"lpo_id"`
-	ProductID        string `json:"product_id"`
+	ProductID        string `json:"product_id,omitempty"`
 	ProductName      string `json:"product_name,omitempty"`
 	QuantityOrdered  int    `json:"quantity_ordered"`
 	QuantityReceived int    `json:"quantity_received"`
