@@ -9,9 +9,64 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gin-gonic/gin"
 	platformdb "pos-server/internal/platform/database"
+
+	"github.com/gin-gonic/gin"
 )
+
+func TestCreateLPOWithManualSupplierPersistsSupplierAndOrderTogether(t *testing.T) {
+	database := newManualLPOTestDB(t)
+	ctx := context.Background()
+	var storeID string
+	if err := database.QueryRow(ctx, `SELECT id FROM stores LIMIT 1`).Scan(&storeID); err != nil {
+		t.Fatalf("load store: %v", err)
+	}
+	var userID string
+	if err := database.QueryRow(ctx, `
+		INSERT INTO users (id, name, email, password_hash, role, role_id, store_id, status, active)
+		VALUES ('manual-supplier-user', 'Manual Supplier Admin', 'manual-supplier@example.com', 'hash', 'admin',
+			(SELECT id FROM roles WHERE name = 'admin'), ?1, 'active', TRUE)
+		RETURNING id`,
+		storeID,
+	).Scan(&userID); err != nil {
+		t.Fatalf("insert LPO user: %v", err)
+	}
+
+	gin.SetMode(gin.TestMode)
+	handler := &LPOHandler{DB: database}
+	body := `{"supplier":{"name":"Ad hoc supplier","contact":"orders@example.com","payment_terms":"Net 15","lead_time_days":4},"expected_date":"2026-10-01","items":[{"product_name":"One-off service","quantity_ordered":2,"unit_cost":125}]}`
+	response := httptest.NewRecorder()
+	requestContext, _ := gin.CreateTestContext(response)
+	requestContext.Request = httptest.NewRequest(http.MethodPost, "/api/lpos", strings.NewReader(body))
+	requestContext.Set("user_id", userID)
+	handler.Create(requestContext)
+	if response.Code != http.StatusCreated {
+		t.Fatalf("create LPO status = %d, want %d: %s", response.Code, http.StatusCreated, response.Body.String())
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode LPO response: %v", err)
+	}
+
+	var supplierID, supplierName, contact, terms, lpoSupplierID string
+	var leadTime int
+	if err := database.QueryRow(ctx, `
+		SELECT id, name, contact, payment_terms, lead_time_days
+		FROM suppliers WHERE name = 'Ad hoc supplier'`,
+	).Scan(&supplierID, &supplierName, &contact, &terms, &leadTime); err != nil {
+		t.Fatalf("read manual supplier: %v", err)
+	}
+	if err := database.QueryRow(ctx, `SELECT supplier_id FROM local_purchase_orders WHERE id = ?1`, created.ID).Scan(&lpoSupplierID); err != nil {
+		t.Fatalf("read LPO supplier: %v", err)
+	}
+	if supplierName != "Ad hoc supplier" || contact != "orders@example.com" ||
+		terms != "Net 15" || leadTime != 4 || supplierID != lpoSupplierID {
+		t.Fatalf("manual supplier data mismatch: id=%q name=%q contact=%q terms=%q lead=%d LPO supplier=%q",
+			supplierID, supplierName, contact, terms, leadTime, lpoSupplierID)
+	}
+}
 
 func TestManualLPOItemsCanBePartiallyReceivedWithoutChangingStock(t *testing.T) {
 	database := newManualLPOTestDB(t)
@@ -128,6 +183,34 @@ func TestManualLPOItemsCanBePartiallyReceivedWithoutChangingStock(t *testing.T) 
 	}
 	if received != 2 || movementCount != 0 {
 		t.Fatalf("manual LPO receive: received=%d, stock movements=%d; want 2 and 0", received, movementCount)
+	}
+}
+
+func TestCreateLPOAllowsZeroCostItems(t *testing.T) {
+	database := newManualLPOTestDB(t)
+	ctx := context.Background()
+	var storeID string
+	if err := database.QueryRow(ctx, `SELECT id FROM stores LIMIT 1`).Scan(&storeID); err != nil {
+		t.Fatalf("load store: %v", err)
+	}
+	var userID string
+	if err := database.QueryRow(ctx, `
+		INSERT INTO users (id, name, email, password_hash, role, role_id, store_id, status, active)
+		VALUES ('zero-cost-user', 'Zero Cost Admin', 'zero-cost@example.com', 'hash', 'admin',
+			(SELECT id FROM roles WHERE name = 'admin'), ?1, 'active', TRUE)
+		RETURNING id`, storeID).Scan(&userID); err != nil {
+		t.Fatalf("insert LPO user: %v", err)
+	}
+	gin.SetMode(gin.TestMode)
+	handler := &LPOHandler{DB: database}
+	body := `{"supplier":{"name":"Promotional supplier","lead_time_days":0},"expected_date":"2026-10-01","items":[{"product_name":"Promotional sample","quantity_ordered":1,"unit_cost":0}]}`
+	response := httptest.NewRecorder()
+	requestContext, _ := gin.CreateTestContext(response)
+	requestContext.Request = httptest.NewRequest(http.MethodPost, "/api/lpos", strings.NewReader(body))
+	requestContext.Set("user_id", userID)
+	handler.Create(requestContext)
+	if response.Code != http.StatusCreated {
+		t.Fatalf("create zero-cost LPO status=%d body=%s", response.Code, response.Body.String())
 	}
 }
 

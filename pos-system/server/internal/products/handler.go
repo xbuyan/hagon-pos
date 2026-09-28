@@ -6,8 +6,9 @@ import (
 	"errors"
 	"net/http"
 
+	db "pos-server/internal/platform/database"
+
 	"github.com/gin-gonic/gin"
-	"pos-server/internal/platform/database"
 
 	"pos-server/internal/audit"
 	"pos-server/internal/models"
@@ -36,7 +37,10 @@ func (h *ProductHandler) List(c *gin.Context) {
 			COALESCE(cat.name, '') AS category_name,
 			p.price_cents,
 			p.cost_cents,
-			COALESCE(SUM(sl.quantity_on_hand), 0) AS stock_qty,
+			CASE
+				WHEN COUNT(sl.product_id) = 0 THEN p.stock_qty
+				ELSE COALESCE(SUM(sl.quantity_on_hand), 0)
+			END AS stock_qty,
 			p.reorder_level,
 			p.barcode,
 			p.unit,
@@ -91,6 +95,7 @@ func (h *ProductHandler) List(c *gin.Context) {
 			cat.name,
 			p.price_cents,
 			p.cost_cents,
+			p.stock_qty,
 			p.reorder_level,
 			p.barcode,
 			p.unit,

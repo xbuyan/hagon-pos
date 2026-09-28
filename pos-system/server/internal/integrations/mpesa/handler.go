@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"pos-server/internal/platform/database"
-
 	"pos-server/internal/models"
+	"pos-server/internal/notifications"
+	"pos-server/internal/platform/database"
 )
 
 type MpesaHandler struct {
@@ -145,6 +145,11 @@ func (h *MpesaHandler) StartSTKPush(c *gin.Context) {
 		if updateErr != nil {
 			log.Printf("mark failed M-Pesa STK transaction %s: %v", transactionID, updateErr)
 		}
+		if notifyErr := notifications.NotifyUser(c.Request.Context(), h.DB, userIDStr,
+			notifications.FailedPayment, "M-Pesa payment failed",
+			"The M-Pesa payment prompt could not be started. Please retry or choose another payment method.", "/invoices"); notifyErr != nil {
+			log.Printf("notify failed M-Pesa payment %s: %v", transactionID, notifyErr)
+		}
 		log.Printf("send M-Pesa STK push: %v", err)
 		c.JSON(http.StatusBadGateway, gin.H{"error": "M-Pesa could not start the payment prompt"})
 		return
@@ -267,6 +272,28 @@ func (h *MpesaHandler) STKCallback(c *gin.Context) {
 	}
 	if result.RowsAffected() == 0 {
 		log.Printf("ignored unknown or already processed M-Pesa callback: %s", callback.CheckoutRequestID)
+	} else {
+		var creatorID, finalStatus, finalDescription string
+		if err := h.DB.QueryRow(ctx, `
+			SELECT created_by, status, COALESCE(result_description, '') FROM mpesa_stk_transactions
+			WHERE checkout_request_id = ?1`, callback.CheckoutRequestID).Scan(&creatorID, &finalStatus, &finalDescription); err != nil {
+			log.Printf("load M-Pesa callback notification recipient %s: %v", callback.CheckoutRequestID, err)
+		} else {
+			category := notifications.Payment
+			title := "M-Pesa payment completed"
+			message := "The M-Pesa payment was confirmed."
+			if finalStatus != "completed" {
+				category = notifications.FailedPayment
+				title = "M-Pesa payment failed"
+				message = finalDescription
+				if message == "" {
+					message = "The M-Pesa payment was not completed."
+				}
+			}
+			if err := notifications.NotifyUser(ctx, h.DB, creatorID, category, title, message, "/invoices"); err != nil {
+				log.Printf("notify M-Pesa result %s: %v", callback.CheckoutRequestID, err)
+			}
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"ResultCode": 0, "ResultDesc": "Accepted"})
 }

@@ -22,7 +22,7 @@ func invokeTillHandler(handler gin.HandlerFunc, method, path, userID, role strin
 	context.Set("user_id", userID)
 	context.Set("role", role)
 	if strings.Contains(path, "/movements") {
-		context.Params = gin.Params{{Key: "terminal", Value: "TILL-TEST"}}
+		context.Params = gin.Params{{Key: "id", Value: "TILL-TEST"}}
 	}
 	if strings.Contains(path, "/close") {
 		segments := strings.Split(path, "/")

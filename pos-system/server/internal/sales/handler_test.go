@@ -8,9 +8,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/gin-gonic/gin"
 	"pos-server/internal/pos"
 	"pos-server/internal/testutil"
+
+	"github.com/gin-gonic/gin"
 )
 
 func invokeSaleReturn(handler *SaleHandler, saleID, userID string, payload []byte) *httptest.ResponseRecorder {
@@ -23,6 +24,91 @@ func invokeSaleReturn(handler *SaleHandler, saleID, userID string, payload []byt
 	context.Set("user_id", userID)
 	handler.ReturnSale(context)
 	return recorder
+}
+
+func TestCreateSaleKeepsVATInclusiveSubtotalAsAmountDue(t *testing.T) {
+	database, storeID, userID := testutil.NewTestDatabase(t)
+	ctx := context.Background()
+	var productID string
+	if err := database.QueryRow(ctx, `
+		INSERT INTO products (sku, name, unit, price_cents, stock_qty)
+		VALUES ('VAT-001', 'VAT-inclusive product', 'each', 1000, 5)
+		RETURNING id`).Scan(&productID); err != nil {
+		t.Fatalf("create product: %v", err)
+	}
+	if _, err := database.Exec(ctx, `
+		INSERT INTO stock_levels (product_id, warehouse_id, quantity_on_hand)
+		VALUES (?1, ?2, 5)`, productID, storeID); err != nil {
+		t.Fatalf("create stock level: %v", err)
+	}
+	payload := `{"items":[{"product_id":"` + productID + `","quantity":2}],"payments":[{"method":"cash","amount_cents":2000}],"tax_cents":276,"customer_name":"Invoice Customer"}`
+	recorder := httptest.NewRecorder()
+	requestContext, _ := gin.CreateTestContext(recorder)
+	requestContext.Request = httptest.NewRequest(http.MethodPost, "/api/sales", bytes.NewBufferString(payload))
+	requestContext.Request.Header.Set("Content-Type", "application/json")
+	requestContext.Set("user_id", userID)
+	handler := &SaleHandler{DB: database}
+	handler.Create(requestContext)
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("create VAT-inclusive sale status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	var subtotal, tax, total int64
+	if err := database.QueryRow(ctx, `SELECT subtotal_cents, tax_cents, total_cents FROM sales WHERE customer_name = 'Invoice Customer'`).Scan(&subtotal, &tax, &total); err != nil {
+		t.Fatalf("read created invoice totals: %v", err)
+	}
+	if subtotal != 2000 || tax != 276 || total != 2000 {
+		t.Fatalf("invoice totals subtotal=%d tax=%d total=%d, want 2000, 276, 2000", subtotal, tax, total)
+	}
+}
+
+func TestManagerCanOverrideInvoiceUnitPrice(t *testing.T) {
+	database, storeID, userID := testutil.NewTestDatabase(t)
+	ctx := context.Background()
+	var productID string
+	if err := database.QueryRow(ctx, `
+		INSERT INTO products (sku, name, unit, price_cents, stock_qty)
+		VALUES ('PRICE-001', 'Price override product', 'each', 1000, 5)
+		RETURNING id`).Scan(&productID); err != nil {
+		t.Fatalf("create product: %v", err)
+	}
+	if _, err := database.Exec(ctx, `
+		INSERT INTO stock_levels (product_id, warehouse_id, quantity_on_hand)
+		VALUES (?1, ?2, 5)`, productID, storeID); err != nil {
+		t.Fatalf("create stock level: %v", err)
+	}
+	payload := `{"items":[{"product_id":"` + productID + `","quantity":2,"unit_price_cents":750}],"payments":[{"method":"cash","amount_cents":1500}],"tax_cents":207,"customer_name":"Negotiated price customer"}`
+	handler := &SaleHandler{DB: database}
+	forbidden := httptest.NewRecorder()
+	forbiddenContext, _ := gin.CreateTestContext(forbidden)
+	forbiddenContext.Request = httptest.NewRequest(http.MethodPost, "/api/sales", bytes.NewBufferString(payload))
+	forbiddenContext.Request.Header.Set("Content-Type", "application/json")
+	forbiddenContext.Set("user_id", userID)
+	forbiddenContext.Set("role", "cashier")
+	handler.Create(forbiddenContext)
+	if forbidden.Code != http.StatusForbidden {
+		t.Fatalf("cashier price override status=%d body=%s, want %d", forbidden.Code, forbidden.Body.String(), http.StatusForbidden)
+	}
+
+	recorder := httptest.NewRecorder()
+	requestContext, _ := gin.CreateTestContext(recorder)
+	requestContext.Request = httptest.NewRequest(http.MethodPost, "/api/sales", bytes.NewBufferString(payload))
+	requestContext.Request.Header.Set("Content-Type", "application/json")
+	requestContext.Set("user_id", userID)
+	requestContext.Set("role", "manager")
+	handler.Create(requestContext)
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("create custom-price invoice status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	var unitPrice, quantity, subtotal int64
+	if err := database.QueryRow(ctx, `
+		SELECT si.unit_price_cents, si.quantity, s.subtotal_cents
+		FROM sale_items si JOIN sales s ON s.id = si.sale_id
+		WHERE s.customer_name = 'Negotiated price customer'`).Scan(&unitPrice, &quantity, &subtotal); err != nil {
+		t.Fatalf("read custom-price invoice: %v", err)
+	}
+	if unitPrice != 750 || quantity != 2 || subtotal != 1500 {
+		t.Fatalf("custom price stored as unit=%d quantity=%d subtotal=%d; want 750, 2, 1500", unitPrice, quantity, subtotal)
+	}
 }
 
 func invokeTillForSalesTest(handler gin.HandlerFunc, method, path, userID string, payload []byte) *httptest.ResponseRecorder {

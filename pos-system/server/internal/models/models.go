@@ -98,8 +98,9 @@ type CreateSaleRequest struct {
 }
 
 type SaleItemInput struct {
-	ProductID string `json:"product_id" binding:"required"`
-	Quantity  int    `json:"quantity" binding:"required,gt=0"`
+	ProductID      string `json:"product_id" binding:"required"`
+	Quantity       int    `json:"quantity" binding:"required,gt=0"`
+	UnitPriceCents *int64 `json:"unit_price_cents" binding:"omitempty,gte=0"`
 }
 
 type SaleItem struct {

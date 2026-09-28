@@ -2,17 +2,21 @@ package procurement
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"pos-server/internal/audit"
 	"pos-server/internal/models"
+	"pos-server/internal/notifications"
 	database "pos-server/internal/platform/database"
 	"pos-server/pkg/pdf"
+
+	"github.com/gin-gonic/gin"
 )
 
 type LPOHandler struct {
@@ -23,14 +27,22 @@ type lpoItemInput struct {
 	ProductID       string `json:"product_id"`
 	ProductName     string `json:"product_name"`
 	QuantityOrdered int    `json:"quantity_ordered" binding:"required,gt=0"`
-	UnitCost        int64  `json:"unit_cost" binding:"required,min=0"`
+	UnitCost        *int64 `json:"unit_cost" binding:"required,gte=0"`
+}
+
+type lpoSupplierInput struct {
+	Name         string `json:"name"`
+	Contact      string `json:"contact"`
+	PaymentTerms string `json:"payment_terms"`
+	LeadTimeDays int    `json:"lead_time_days"`
 }
 
 type createLPORequest struct {
-	PRID         *string        `json:"pr_id"`
-	SupplierID   string         `json:"supplier_id" binding:"required"`
-	ExpectedDate string         `json:"expected_date" binding:"required"` // YYYY-MM-DD
-	Items        []lpoItemInput `json:"items" binding:"required,dive"`
+	PRID         *string           `json:"pr_id"`
+	SupplierID   string            `json:"supplier_id"`
+	Supplier     *lpoSupplierInput `json:"supplier"`
+	ExpectedDate string            `json:"expected_date" binding:"required"` // YYYY-MM-DD
+	Items        []lpoItemInput    `json:"items" binding:"required,dive"`
 }
 
 // Create generates a new Local Purchase Order
@@ -46,6 +58,20 @@ func (h *LPOHandler) Create(c *gin.Context) {
 	if len(req.Items) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "at least one LPO item is required"})
 		return
+	}
+	req.SupplierID = strings.TrimSpace(req.SupplierID)
+	if (req.SupplierID == "") == (req.Supplier == nil) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "select an existing supplier or provide a new supplier"})
+		return
+	}
+	if req.Supplier != nil {
+		req.Supplier.Name = strings.TrimSpace(req.Supplier.Name)
+		req.Supplier.Contact = strings.TrimSpace(req.Supplier.Contact)
+		req.Supplier.PaymentTerms = strings.TrimSpace(req.Supplier.PaymentTerms)
+		if req.Supplier.Name == "" || req.Supplier.LeadTimeDays < 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "manual supplier name is required and lead time cannot be negative"})
+			return
+		}
 	}
 
 	expDate, err := time.Parse("2006-01-02", req.ExpectedDate)
@@ -77,9 +103,29 @@ func (h *LPOHandler) Create(c *gin.Context) {
 	}
 	lpoNo := fmt.Sprintf("LPO-%d-%04d", year, seq)
 
+	manualSupplierCreated := false
+	if req.Supplier != nil {
+		err = tx.QueryRow(ctx, `
+			INSERT INTO suppliers (name, contact, payment_terms, lead_time_days)
+			VALUES (?1, NULLIF(?2, ''), NULLIF(?3, ''), ?4)
+			ON CONFLICT(name) DO NOTHING
+			RETURNING id`,
+			req.Supplier.Name, req.Supplier.Contact, req.Supplier.PaymentTerms, req.Supplier.LeadTimeDays,
+		).Scan(&req.SupplierID)
+		if err == sql.ErrNoRows {
+			err = tx.QueryRow(ctx, `SELECT id FROM suppliers WHERE name = ?1`, req.Supplier.Name).Scan(&req.SupplierID)
+		} else if err == nil {
+			manualSupplierCreated = true
+		}
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save manual supplier"})
+			return
+		}
+	}
+
 	var totalAmount int64
 	for _, it := range req.Items {
-		totalAmount += it.UnitCost * int64(it.QuantityOrdered)
+		totalAmount += *it.UnitCost * int64(it.QuantityOrdered)
 	}
 
 	var lpoID string
@@ -110,11 +156,12 @@ func (h *LPOHandler) Create(c *gin.Context) {
 			}
 		}
 
-		lineTotal := item.UnitCost * int64(item.QuantityOrdered)
+		unitCost := *item.UnitCost
+		lineTotal := unitCost * int64(item.QuantityOrdered)
 		_, err = tx.Exec(ctx, `
 			INSERT INTO lpo_items (lpo_id, product_id, item_name, quantity_ordered, quantity_received, unit_cost, line_total)
 			VALUES (?1, NULLIF(?2, ''), ?3, ?4, 0, ?5, ?6)`,
-			lpoID, item.ProductID, itemName, item.QuantityOrdered, item.UnitCost, lineTotal)
+			lpoID, item.ProductID, itemName, item.QuantityOrdered, unitCost, lineTotal)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
@@ -131,10 +178,19 @@ func (h *LPOHandler) Create(c *gin.Context) {
 	}
 
 	audit.LogAuditTx(ctx, tx, userIDStr, "create", "local_purchase_order", lpoID, map[string]interface{}{"lpo_number": lpoNo, "status": "draft"})
+	if manualSupplierCreated {
+		audit.LogAuditTx(ctx, tx, userIDStr, "create", "supplier", req.SupplierID, map[string]interface{}{"name": req.Supplier.Name})
+	}
 
 	if err := tx.Commit(ctx); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
+	}
+	if manualSupplierCreated {
+		if err := notifications.NotifyRoles(ctx, h.DB, []string{"admin", "manager", "procurement"},
+			notifications.Supplier, "New supplier added", req.Supplier.Name+" was added while creating an LPO.", "/procurement"); err != nil {
+			log.Printf("notify new LPO supplier %s: %v", req.Supplier.Name, err)
+		}
 	}
 
 	c.JSON(http.StatusCreated, gin.H{"id": lpoID, "lpo_number": lpoNo, "status": "draft"})
@@ -573,6 +629,10 @@ func (h *LPOHandler) CreateSupplier(c *gin.Context) {
 	}
 
 	audit.LogAudit(context.Background(), h.DB, userIDStr, "create", "supplier", id, map[string]interface{}{"name": req.Name})
+	if err := notifications.NotifyRoles(c.Request.Context(), h.DB, []string{"admin", "manager", "procurement"},
+		notifications.Supplier, "New supplier added", req.Name+" was added to the supplier directory.", "/procurement"); err != nil {
+		log.Printf("notify supplier creation %s: %v", id, err)
+	}
 
 	c.JSON(http.StatusCreated, gin.H{"id": id})
 }

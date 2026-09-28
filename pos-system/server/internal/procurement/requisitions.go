@@ -3,13 +3,14 @@ package procurement
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"pos-server/internal/platform/database"
-
 	"pos-server/internal/audit"
 	"pos-server/internal/models"
+	"pos-server/internal/notifications"
+	"pos-server/internal/platform/database"
 )
 
 type RequisitionHandler struct {
@@ -246,8 +247,8 @@ func (h *RequisitionHandler) TransitionWorkflow(c *gin.Context) {
 	}
 	defer tx.Rollback(ctx)
 
-	var currentStatus string
-	err = tx.QueryRow(ctx, `SELECT status FROM purchase_requisitions WHERE id = ?1`, id).Scan(&currentStatus)
+	var currentStatus, requesterID string
+	err = tx.QueryRow(ctx, `SELECT status, requested_by FROM purchase_requisitions WHERE id = ?1`, id).Scan(&currentStatus, &requesterID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "requisition not found"})
 		return
@@ -289,6 +290,17 @@ func (h *RequisitionHandler) TransitionWorkflow(c *gin.Context) {
 	if err := tx.Commit(ctx); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
+	}
+	if action == "submit" {
+		if err := notifications.NotifyRoles(ctx, h.DB, []string{"admin", "manager"},
+			notifications.PurchaseApproval, "Purchase request needs approval",
+			fmt.Sprintf("Requisition %s was submitted for review.", id), "/procurement"); err != nil {
+			log.Printf("notify submitted requisition %s: %v", id, err)
+		}
+	} else if err := notifications.NotifyUser(ctx, h.DB, requesterID,
+		notifications.PurchaseApproval, "Purchase request "+nextStatus,
+		fmt.Sprintf("Your requisition %s was %s.", id, nextStatus), "/procurement"); err != nil {
+		log.Printf("notify requester for requisition %s: %v", id, err)
 	}
 
 	c.JSON(http.StatusOK, gin.H{"status": nextStatus})
@@ -375,5 +387,14 @@ func (h *RequisitionHandler) AutoDraftLowStock(ctx context.Context, adminUserID 
 
 	audit.LogAuditTx(ctx, tx, adminUserID, "auto_draft", "purchase_requisition", prID, map[string]interface{}{"status": "draft", "item_count": len(items)})
 
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if err := notifications.NotifyRoles(ctx, h.DB, []string{"admin", "manager", "procurement"},
+		notifications.LowStock, "Low stock detected",
+		fmt.Sprintf("%d product(s) reached their reorder level; a draft requisition was created.", len(items)),
+		"/stock"); err != nil {
+		log.Printf("notify low-stock requisition %s: %v", prID, err)
+	}
+	return nil
 }

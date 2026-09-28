@@ -190,7 +190,7 @@ func (h *CashRegisterHandler) Movement(c *gin.Context) {
 			COALESCE((SELECT SUM(amount_cents) FROM till_movements WHERE till_session_id = ts.id
 				AND movement_type IN ('CASH_OUT', 'PETTY_CASH', 'CASH_DROP')), 0)
 		FROM till_sessions ts WHERE ts.store_id = ?1 AND ts.terminal_id = ?2 AND ts.status = 'OPEN'`,
-		storeID, strings.TrimSpace(c.Param("terminal"))).Scan(&sessionID, &openingFloat, &cashSales, &cashRefunds, &cashIn, &cashOut)
+		storeID, strings.TrimSpace(c.Param("id"))).Scan(&sessionID, &openingFloat, &cashSales, &cashRefunds, &cashIn, &cashOut)
 	if err != nil {
 		c.JSON(http.StatusConflict, gin.H{"error": "no open till exists for this terminal"})
 		return
@@ -217,7 +217,7 @@ func (h *CashRegisterHandler) Movement(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not commit till movement"})
 		return
 	}
-	session, err := h.loadSession(ctx, sessionID, storeID, strings.TrimSpace(c.Param("terminal")), false)
+	session, err := h.loadSession(ctx, sessionID, storeID, strings.TrimSpace(c.Param("id")), false)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "movement saved but till could not be reloaded"})
 		return

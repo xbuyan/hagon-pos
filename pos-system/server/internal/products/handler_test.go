@@ -3,13 +3,64 @@ package products
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
-	"github.com/gin-gonic/gin"
 	"pos-server/internal/testutil"
+
+	"github.com/gin-gonic/gin"
 )
+
+func TestListReportsLegacyStockUntilWarehouseBalanceExists(t *testing.T) {
+	database, _, _ := testutil.NewTestDatabase(t)
+	ctx := context.Background()
+	var productID string
+	if err := database.QueryRow(ctx, `
+		INSERT INTO products (sku, name, unit, price_cents, cost_cents, stock_qty, reorder_level)
+		VALUES ('LEGACY-001', 'Legacy stock product', 'each', 500, 300, 8, 2)
+		RETURNING id`).Scan(&productID); err != nil {
+		t.Fatalf("create legacy product: %v", err)
+	}
+	handler := &ProductHandler{DB: database}
+	listStock := func() int {
+		recorder := httptest.NewRecorder()
+		requestContext, _ := gin.CreateTestContext(recorder)
+		requestContext.Request = httptest.NewRequest(http.MethodGet, "/api/products", nil)
+		handler.List(requestContext)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("list products status=%d body=%s", recorder.Code, recorder.Body.String())
+		}
+		var products []struct {
+			ID       string `json:"id"`
+			StockQty int    `json:"stock_qty"`
+		}
+		if err := json.Unmarshal(recorder.Body.Bytes(), &products); err != nil {
+			t.Fatalf("decode products: %v", err)
+		}
+		for _, product := range products {
+			if product.ID == productID {
+				return product.StockQty
+			}
+		}
+		t.Fatalf("legacy product %s missing from list", productID)
+		return 0
+	}
+	if stock := listStock(); stock != 8 {
+		t.Fatalf("legacy stock=%d, want 8", stock)
+	}
+	var storeID string
+	if err := database.QueryRow(ctx, `SELECT id FROM stores ORDER BY created_at LIMIT 1`).Scan(&storeID); err != nil {
+		t.Fatalf("load default store: %v", err)
+	}
+	if _, err := database.Exec(ctx, `INSERT INTO stock_levels (product_id, warehouse_id, quantity_on_hand) VALUES (?1, ?2, 3)`, productID, storeID); err != nil {
+		t.Fatalf("create warehouse balance: %v", err)
+	}
+	if stock := listStock(); stock != 3 {
+		t.Fatalf("warehouse stock=%d, want authoritative balance 3", stock)
+	}
+}
 
 func TestAdjustStockCannotTargetAnotherUsersStore(t *testing.T) {
 	database, _, userID := testutil.NewTestDatabase(t)

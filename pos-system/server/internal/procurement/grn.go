@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"pos-server/internal/notifications"
 	"pos-server/internal/platform/database"
 )
 
@@ -193,9 +195,17 @@ func (h *GRNHandler) Create(c *gin.Context) {
 		}
 		if item.ExpectedQty < 0 || item.ReceivedQty < 0 || item.DamagedQty < 0 ||
 			item.RejectedQty < 0 || item.FreeQty < 0 || item.UnitCost < 0 ||
-			item.DamagedQty+item.RejectedQty > item.ReceivedQty ||
 			(item.ReceivedQty == 0 && item.FreeQty == 0) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("item %d has invalid quantities or unit cost", i+1)})
+			return
+		}
+		if item.DamagedQty > item.ReceivedQty-item.RejectedQty {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": fmt.Sprintf(
+					"item %d has %d damaged and %d rejected units; together they exceed the received quantity %d",
+					i+1, item.DamagedQty, item.RejectedQty, item.ReceivedQty,
+				),
+			})
 			return
 		}
 		acceptedBeforeFree := item.ReceivedQty - item.DamagedQty - item.RejectedQty
@@ -380,6 +390,32 @@ func (h *GRNHandler) Create(c *gin.Context) {
 	if err := tx.Commit(ctx); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to commit GRN"})
 		return
+	}
+	if err := notifications.NotifyRoles(ctx, h.DB, []string{"admin", "manager", "storekeeper", "procurement"},
+		notifications.Supplier, "Goods received",
+		fmt.Sprintf("Goods were received from %s under GRN %s.", supplierName, grnNumber), "/grn"); err != nil {
+		log.Printf("notify receipt of GRN %s: %v", grnNumber, err)
+	}
+	for _, item := range req.Items {
+		if item.ExpiryDate == "" {
+			continue
+		}
+		expiry, err := time.Parse("2006-01-02", item.ExpiryDate)
+		if err != nil {
+			log.Printf("skip expiry notification for GRN %s item %s: invalid expiry date: %v", grnNumber, item.ProductID, err)
+			continue
+		}
+		if expiry.Before(time.Now().AddDate(0, 1, 0)) {
+			productName := item.ProductID
+			if item.Product != nil {
+				productName = item.Product.Name
+			}
+			if err := notifications.NotifyRoles(ctx, h.DB, []string{"admin", "manager", "storekeeper"},
+				notifications.Expiry, "Product expiry approaching",
+				fmt.Sprintf("%s is due to expire on %s.", productName, expiry.Format("2006-01-02")), "/stock"); err != nil {
+				log.Printf("notify expiry for GRN %s item %s: %v", grnNumber, productName, err)
+			}
+		}
 	}
 	grn, err := h.loadGRN(ctx, grnID, storeID)
 	if err != nil {

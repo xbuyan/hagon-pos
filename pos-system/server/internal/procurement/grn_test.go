@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -135,7 +136,7 @@ func TestCreateGRNExistingSupplierAndProduct(t *testing.T) {
 		"supplier_id":        supplierID,
 		"warehouse_location": "Main Warehouse",
 		"items": []any{map[string]any{
-			"product_id": productID, "expected_qty": 3, "received_qty": 3,
+			"product_id": productID, "expected_qty": 2, "received_qty": 3,
 			"unit_cost_cents": 500,
 		}},
 	})
@@ -170,6 +171,9 @@ func TestCreateGRNRejectsInvalidQuantitiesWithoutWriting(t *testing.T) {
 	recorder := invokeGRNCreate(handler, userID, payload)
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("status=%d body=%s, want 400", recorder.Code, recorder.Body.String())
+	}
+	if !strings.Contains(recorder.Body.String(), "2 damaged and 1 rejected units; together they exceed the received quantity 2") {
+		t.Fatalf("invalid quantity response is unclear: %s", recorder.Body.String())
 	}
 	var supplierCount, productCount, grnCount int
 	ctx := context.Background()

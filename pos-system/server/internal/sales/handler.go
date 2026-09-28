@@ -3,16 +3,19 @@ package sales
 import (
 	"context"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	db "pos-server/internal/platform/database"
+
 	"github.com/gin-gonic/gin"
-	"pos-server/internal/platform/database"
 
 	"pos-server/internal/audit"
 	"pos-server/internal/models"
+	"pos-server/internal/notifications"
 	"pos-server/pkg/pdf"
 )
 
@@ -41,6 +44,8 @@ func (h *SaleHandler) Create(c *gin.Context) {
 		})
 		return
 	}
+	role, _ := c.Get("role")
+	roleName, _ := role.(string)
 
 	var req models.CreateSaleRequest
 
@@ -159,6 +164,13 @@ func (h *SaleHandler) Create(c *gin.Context) {
 			})
 			return
 		}
+		if item.UnitPriceCents != nil {
+			if roleName != "admin" && roleName != "manager" {
+				c.JSON(http.StatusForbidden, gin.H{"error": "only managers and administrators can override invoice prices"})
+				return
+			}
+			priceCents = *item.UnitPriceCents
+		}
 
 		if item.Quantity <= 0 {
 			c.JSON(http.StatusBadRequest, gin.H{
@@ -211,7 +223,8 @@ func (h *SaleHandler) Create(c *gin.Context) {
 		return
 	}
 
-	total := subtotal - req.DiscountCents + req.TaxCents
+	// Product prices are VAT-inclusive; tax_cents is a breakdown, not an added charge.
+	total := subtotal - req.DiscountCents
 
 	if total < 0 {
 		total = 0
@@ -1140,6 +1153,11 @@ func (h *SaleHandler) Void(c *gin.Context) {
 			"error": err.Error(),
 		})
 		return
+	}
+	if err := notifications.NotifyRoles(ctx, h.DB, []string{"admin", "manager"},
+		notifications.Refund, "Refund processed",
+		fmt.Sprintf("A refund was processed for sale %s.", id), "/invoices"); err != nil {
+		log.Printf("notify refund for sale %s: %v", id, err)
 	}
 
 	c.JSON(http.StatusOK, gin.H{
