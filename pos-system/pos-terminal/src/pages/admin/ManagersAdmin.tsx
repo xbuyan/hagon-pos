@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { RoleInfo, Store, User } from "@/types";
 import { DataService } from "@/api/dataService";
-import StaffModal from "@/components/StaffModal";
+import StaffModal from "@/features/staff/components/StaffModal";
 import {
   Users,
   UserPlus,
@@ -225,10 +225,12 @@ export default function ManagersAdmin() {
                               ? styles.roleBadgeAdmin
                               : roleLabel === "manager"
                               ? styles.roleBadgeManager
+                              : roleLabel === "quality_control_officer"
+                              ? styles.roleBadgeManager
                               : styles.roleBadgeCashier),
                           }}
                         >
-                          {roleLabel.toUpperCase()}
+                          {roleLabel.toUpperCase().replace(/_/g, " ")}
                         </span>
                       </td>
 
