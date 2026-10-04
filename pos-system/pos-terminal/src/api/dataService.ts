@@ -25,6 +25,19 @@ const K_SUPPLIERS = "hagon_v2_suppliers";
 const K_REQS = "hagon_v2_requisitions";
 const K_LPOS = "hagon_v2_lpos";
 
+export type CreateLPOInput = {
+  pr_id?: string;
+  supplier_id?: string;
+  supplier?: Pick<Supplier, "name" | "contact" | "payment_terms" | "lead_time_days">;
+  expected_date: string;
+  items: {
+    product_id?: string;
+    product_name: string;
+    quantity_ordered: number;
+    unit_cost: number;
+  }[];
+};
+
 function getLocal<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -42,6 +55,13 @@ function setLocal<T>(key: string, val: T): void {
     localStorage.setItem(key, JSON.stringify(val));
   } catch (e) {
     console.error("Local storage error:", e);
+  }
+}
+
+function validateStockAddition(product: { name: string; quality_status?: string }, changeQty: number): void {
+  if (changeQty <= 0) return;
+  if ((product.quality_status ?? "passed") !== "passed") {
+    throw new Error(`Stock for ${product.name} cannot be added until quality inspection passes. Current status: ${product.quality_status ?? "pending"}.`);
   }
 }
 
@@ -76,8 +96,9 @@ export const DataService = {
   },
 
   async createProduct(p: Omit<Product, "id">): Promise<Product> {
-    const res = await api.post<{ id: string }>("/products", p);
-    const created: Product = { ...p, id: res.data.id };
+    const sanitizedProduct = { ...p, quality_status: p.quality_status ?? "pending" };
+    const res = await api.post<{ id: string }>("/products", sanitizedProduct);
+    const created: Product = { ...sanitizedProduct, id: res.data.id };
     const local = getLocal<Product[]>(K_PRODUCTS, []);
     setLocal(K_PRODUCTS, [created, ...local]);
     return created;
@@ -107,12 +128,21 @@ export const DataService = {
     reason: "restock" | "adjustment",
     warehouseId?: string
   ): Promise<void> {
+    const local = getLocal<Product[]>(K_PRODUCTS, []);
+    const product = local.find((item) => item.id === productId);
+    if (!product) {
+      throw new Error("Product not found.");
+    }
+    if (changeQty > 0) {
+      validateStockAddition(product, changeQty);
+    }
+
     await api.patch(`/products/${productId}/stock`, {
       change_qty: changeQty,
       reason,
       warehouse_id: warehouseId,
     });
-    const local = getLocal<Product[]>(K_PRODUCTS, []);
+
     const updated = local.map((item) => {
       if (item.id === productId) {
         const newQty = Math.max(0, item.stock_qty + changeQty);
@@ -202,7 +232,7 @@ export const DataService = {
   },
 
   async createSale(saleData: {
-    items: { product_id: string; quantity: number }[];
+    items: { product_id: string; quantity: number; unit_price_cents?: number }[];
     payments: { method: string; amount_cents: number; reference?: string }[];
     terminal_id?: string;
     amount_tendered_cents?: number;
@@ -367,7 +397,7 @@ export const DataService = {
     }
   },
 
-  async createLPO(data: any): Promise<LocalPurchaseOrder> {
+  async createLPO(data: CreateLPOInput): Promise<LocalPurchaseOrder> {
     const res = await api.post<LocalPurchaseOrder>("/lpos", data);
     const local = getLocal<LocalPurchaseOrder[]>(K_LPOS, []);
     setLocal(K_LPOS, [res.data, ...local]);
@@ -414,7 +444,10 @@ export const DataService = {
       const receivedQuantity = items
         .filter((item) => item.product_id === p.id)
         .reduce((total, item) => total + item.received_quantity, 0);
-      if (receivedQuantity > 0) return { ...p, stock_qty: p.stock_qty + receivedQuantity };
+      if (receivedQuantity > 0) {
+        validateStockAddition(p, receivedQuantity);
+        return { ...p, stock_qty: p.stock_qty + receivedQuantity, quality_status: "passed" };
+      }
       return p;
     });
     setLocal(K_PRODUCTS, updatedProducts);
