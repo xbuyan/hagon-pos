@@ -2,10 +2,12 @@ import React, { useEffect, useState } from "react";
 import { Sale } from "@/types";
 import { DataService } from "@/api/dataService";
 import { formatMoney } from "@/hooks/money";
-import ReceiptModal from "@/components/ReceiptModal";
-import ReturnModal from "@/components/ReturnModal";
+import ReceiptModal from "@/features/invoices/components/ReceiptModal";
+import ReturnModal from "@/features/invoices/components/ReturnModal";
+import CreateInvoiceModal from "@/features/invoices/components/CreateInvoiceModal";
+import InvoiceFilters from "@/features/invoices/components/InvoiceFilters";
+import SalesComparisonChart from "@/features/invoices/components/SalesComparisonChart";
 import {
-  Search,
   Printer,
   RotateCcw,
   Ban,
@@ -13,11 +15,14 @@ import {
   CreditCard,
   Banknote,
   Smartphone,
+  Plus,
 } from "lucide-react";
 
 export default function Invoicing() {
   const [sales, setSales] = useState<Sale[]>([]);
+  const [analysisSales, setAnalysisSales] = useState<Sale[]>([]);
   const [loading, setLoading] = useState(true);
+  const [showCreateInvoice, setShowCreateInvoice] = useState(false);
 
   // Filters
   const [search, setSearch] = useState("");
@@ -37,9 +42,19 @@ export default function Invoicing() {
 
   async function loadSales() {
     setLoading(true);
-    const data = await DataService.getSales(fromDate || undefined, toDate || undefined);
+    const [data, completeHistory] = await Promise.all([
+      DataService.getSales(fromDate || undefined, toDate || undefined),
+      DataService.getSales(),
+    ]);
     setSales(data);
+    setAnalysisSales(completeHistory);
     setLoading(false);
+  }
+
+  function handleInvoiceCreated(sale: Sale) {
+    setShowCreateInvoice(false);
+    setSelectedSaleForView(sale);
+    void loadSales();
   }
 
   // Handle Preset changes
@@ -118,6 +133,9 @@ export default function Invoicing() {
             Track all sales receipts, print tax invoices, manage customer returns and voids
           </div>
         </div>
+        <button type="button" style={styles.createInvoiceBtn} onClick={() => setShowCreateInvoice(true)}>
+          <Plus size={16} /> Create Customer Invoice
+        </button>
       </div>
 
       {/* KPI Cards */}
@@ -149,102 +167,22 @@ export default function Invoicing() {
         </div>
       </div>
 
-      {/* Filters Toolbar */}
-      <div style={styles.filtersCard}>
-        <div style={styles.filterRow}>
-          {/* Search */}
-          <div style={styles.searchBox}>
-            <Search size={16} color="#94a3b8" />
-            <input
-              style={styles.searchInput}
-              placeholder="Search receipt #, customer name, or cashier..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
+      <SalesComparisonChart sales={analysisSales} />
 
-          {/* Quick Date Presets */}
-          <div style={styles.presetGroup}>
-            {[
-              { id: "all", label: "All Time" },
-              { id: "today", label: "Today" },
-              { id: "yesterday", label: "Yesterday" },
-              { id: "7days", label: "7 Days" },
-              { id: "month", label: "This Month" },
-            ].map((p) => (
-              <button
-                key={p.id}
-                style={{
-                  ...styles.presetBtn,
-                  ...(datePreset === p.id ? styles.presetBtnActive : {}),
-                }}
-                onClick={() => applyDatePreset(p.id)}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div style={styles.subFilterRow}>
-          {/* Status select */}
-          <div style={styles.filterItem}>
-            <span style={styles.filterItemLabel}>Status:</span>
-            <select
-              style={styles.select}
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-            >
-              <option value="all">All Statuses</option>
-              <option value="completed">Completed</option>
-              <option value="voided">Voided</option>
-              <option value="refunded">Refunded</option>
-            </select>
-          </div>
-
-          {/* Payment method select */}
-          <div style={styles.filterItem}>
-            <span style={styles.filterItemLabel}>Payment Method:</span>
-            <select
-              style={styles.select}
-              value={paymentFilter}
-              onChange={(e) => setPaymentFilter(e.target.value)}
-            >
-              <option value="all">All Methods</option>
-              <option value="cash">Cash Till</option>
-              <option value="mpesa">M-Pesa</option>
-              <option value="card">Card</option>
-              <option value="other">Other / Split</option>
-            </select>
-          </div>
-
-          {/* Custom Date Pickers */}
-          <div style={styles.filterItem}>
-            <span style={styles.filterItemLabel}>From:</span>
-            <input
-              type="date"
-              style={styles.dateInput}
-              value={fromDate}
-              onChange={(e) => {
-                setDatePreset("custom");
-                setFromDate(e.target.value);
-              }}
-            />
-          </div>
-          <div style={styles.filterItem}>
-            <span style={styles.filterItemLabel}>To:</span>
-            <input
-              type="date"
-              style={styles.dateInput}
-              value={toDate}
-              onChange={(e) => {
-                setDatePreset("custom");
-                setToDate(e.target.value);
-              }}
-            />
-          </div>
-        </div>
-      </div>
+      <InvoiceFilters
+        search={search}
+        onSearchChange={setSearch}
+        datePreset={datePreset}
+        onDatePresetChange={applyDatePreset}
+        status={statusFilter}
+        onStatusChange={setStatusFilter}
+        payment={paymentFilter}
+        onPaymentChange={setPaymentFilter}
+        fromDate={fromDate}
+        onFromDateChange={(value) => { setDatePreset("custom"); setFromDate(value); }}
+        toDate={toDate}
+        onToDateChange={(value) => { setDatePreset("custom"); setToDate(value); }}
+      />
 
       {/* Invoices Table */}
       <div style={styles.tableCard}>
@@ -387,6 +325,8 @@ export default function Invoicing() {
         )}
       </div>
 
+      {showCreateInvoice && <CreateInvoiceModal onClose={() => setShowCreateInvoice(false)} onCreated={handleInvoiceCreated} />}
+
       {/* Invoice / Receipt Modal */}
       {selectedSaleForView && (
         <ReceiptModal
@@ -420,6 +360,23 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: 16,
+    flexWrap: "wrap",
+  },
+  createInvoiceBtn: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    minHeight: 38,
+    padding: "0 14px",
+    border: "1px solid #ef4444",
+    borderRadius: 6,
+    background: "#dc2626",
+    color: "#ffffff",
+    fontSize: 12,
+    fontWeight: 800,
+    cursor: "pointer",
   },
   pageTitle: {
     fontSize: 22,
@@ -461,98 +418,6 @@ const styles: Record<string, React.CSSProperties> = {
   kpiSub: {
     fontSize: 11.5,
     color: "#a1a1aa",
-  },
-  filtersCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
-    borderRadius: 8,
-    padding: 16,
-    display: "flex",
-    flexDirection: "column",
-    gap: 12,
-  },
-  filterRow: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 16,
-    flexWrap: "wrap",
-  },
-  searchBox: {
-    display: "flex",
-    alignItems: "center",
-    backgroundColor: "#09090b",
-    border: "1px solid #27272a",
-    borderRadius: 6,
-    padding: "0 12px",
-    flex: 1,
-    minWidth: 280,
-  },
-  searchInput: {
-    backgroundColor: "transparent",
-    border: "none",
-    color: "#f4f4f5",
-    padding: "9px 10px",
-    fontSize: 13,
-    outline: "none",
-    width: "100%",
-  },
-  presetGroup: {
-    display: "flex",
-    gap: 6,
-  },
-  presetBtn: {
-    backgroundColor: "#18181b",
-    border: "1px solid #27272a",
-    color: "#a1a1aa",
-    padding: "6px 12px",
-    borderRadius: 6,
-    fontSize: 11.5,
-    fontWeight: 600,
-    cursor: "pointer",
-  },
-  presetBtnActive: {
-    backgroundColor: "#dc2626",
-    color: "#fff",
-    borderColor: "#ef4444",
-    fontWeight: 700,
-    boxShadow: "0 2px 8px rgba(220, 38, 38, 0.4)",
-  },
-  subFilterRow: {
-    display: "flex",
-    alignItems: "center",
-    gap: 16,
-    flexWrap: "wrap",
-    borderTop: "1px solid #27272a",
-    paddingTop: 10,
-  },
-  filterItem: {
-    display: "flex",
-    alignItems: "center",
-    gap: 8,
-  },
-  filterItemLabel: {
-    fontSize: 11,
-    fontWeight: 700,
-    color: "#71717a",
-  },
-  select: {
-    backgroundColor: "#09090b",
-    border: "1px solid #27272a",
-    color: "#f4f4f5",
-    borderRadius: 6,
-    padding: "6px 10px",
-    fontSize: 12,
-    outline: "none",
-  },
-  dateInput: {
-    backgroundColor: "#09090b",
-    border: "1px solid #27272a",
-    color: "#f4f4f5",
-    borderRadius: 6,
-    padding: "5px 8px",
-    fontSize: 12,
-    outline: "none",
   },
   tableCard: {
     backgroundColor: "#121215",
