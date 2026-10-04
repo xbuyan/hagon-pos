@@ -3,20 +3,21 @@ import { useEffect } from "react";
 import { useAuthStore } from "@/store/authStore";
 import { useThemeStore } from "@/store/themeStore";
 import { canAccessRoute, ROLE_HOME_PATH } from "@/auth/roleAccess";
-import Navigation from "@/components/Navigation";
-import HagonAssistantWidget from "@/components/HagonAssistantWidget";
-import Login from "@/pages/Login";
-import POS from "@/pages/POS";
-import Dashboard from "@/pages/Dashboard";
-import Invoicing from "@/pages/Invoicing";
-import StockMonitoring from "@/pages/StockMonitoring";
-import ManagersAdmin from "@/pages/ManagersAdmin";
-import Procurement from "@/pages/Procurement";
-import Reports from "@/pages/Reports";
-import GRNManagement from "@/pages/GRNManagement";
-import CashRegister from "@/pages/CashRegister";
-import Reconciliation from "@/pages/Reconciliation";
-import Customers from "@/pages/Customers";
+import Navigation from "@/layout/Navigation";
+import HagonAssistantWidget from "@/features/assistant/components/HagonAssistantWidget";
+import Login from "@/pages/auth/Login";
+import POS from "@/pages/sales/POS";
+import Dashboard from "@/pages/dashboard/Dashboard";
+import Invoicing from "@/pages/sales/Invoicing";
+import StockMonitoring from "@/pages/inventory/StockMonitoring";
+import Procurement from "@/pages/procurement/Procurement";
+import Reports from "@/pages/finance/Reports";
+import GRNManagement from "@/pages/inventory/GRNManagement";
+import CashRegister from "@/pages/finance/CashRegister";
+import Reconciliation from "@/pages/finance/Reconciliation";
+import Customers from "@/pages/sales/Customers";
+import ERPModule from "@/pages/erp/ERPModule";
+import { FraudAnomalies, ManagersAdmin } from "@/pages/admin";
 
 function ProtectedRoute({ children, path }: { children: React.ReactNode; path: string }) {
   const { token, user } = useAuthStore();
@@ -50,6 +51,12 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/cash-register" element={<Navigate to="/register" replace />} />
+      <Route path="/cashier-register" element={<Navigate to="/register" replace />} />
+      <Route path="/grn-management" element={<Navigate to="/grn" replace />} />
+      <Route path="/goods-received" element={<Navigate to="/grn" replace />} />
+      <Route path="/goods-received-notes" element={<Navigate to="/grn" replace />} />
+      <Route path="/grns" element={<Navigate to="/grn" replace />} />
       <Route path="/" element={<RoleLandingRoute />} />
       <Route path="/pos" element={<ProtectedRoute path="/pos"><POS /></ProtectedRoute>} />
       <Route
@@ -60,6 +67,7 @@ export default function App() {
           </ProtectedRoute>
         }
       />
+      <Route path="/erp/:module" element={<ProtectedRoute path="/erp"><ERPModule /></ProtectedRoute>} />
       <Route
         path="/invoices"
         element={
@@ -121,6 +129,14 @@ export default function App() {
         element={
           <ProtectedRoute path="/reports">
             <Reports />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/fraud-anomalies"
+        element={
+          <ProtectedRoute path="/fraud-anomalies">
+            <FraudAnomalies />
           </ProtectedRoute>
         }
       />
