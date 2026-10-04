@@ -23,7 +23,9 @@ security boundary.
   Vite React app compiled into a native desktop app via Tauri, so it can run
   full-screen on a terminal PC without a browser chrome.
 - Purchase orders can include products from the catalog or manually described
-  lines. Receiving manual lines records fulfillment without changing inventory.
+  lines, and a supplier can be entered inline when an LPO is created. A manually
+  entered supplier and its LPO are persisted together. Receiving manual lines
+  records fulfillment without changing inventory.
 - **Receipt printer (not built yet)**: `sales.Create` in the server already
   generates a `receipt_no` for every sale and returns it in the response.
   The plan is a small Go service that watches for new/unprinted sales and
@@ -62,7 +64,8 @@ npm run dev                  # browser-based development
 
 Open `http://localhost:1420` and sign in with the account created by the seed
 command. Create manager accounts from **Staff & RBAC Admin** while signed in
-as an admin.
+as an admin. `VITE_API_URL` can be either the API server origin (for example
+`http://localhost:8080`) or an API URL ending in `/api`.
 
 To build a distributable desktop binary:
 
@@ -117,6 +120,18 @@ item has been returned. Cash refunds require an open shift with sufficient
 expected cash and reduce its balance. Card, M-Pesa, and other refund methods are
 recorded as refund tenders; external reversals (including M-Pesa reversals) must
 still be completed with the payment provider.
+
+### Notifications
+
+The authenticated notification center stores per-user in-app alerts, unread
+counts, and read state. It supports low stock, expiry, payment, failed payment,
+customer credit, supplier, purchase approval, expense approval, refund,
+suspicious activity, sales target, overdue invoice, payroll, maintenance, and
+employee leave categories. Existing low-stock, supplier, GRN expiry, purchase
+approval, refund, and M-Pesa payment flows create alerts. Categories whose
+business workflows are not yet implemented are available to those modules as
+they are added. Email, SMS, WhatsApp, and push delivery are deferred; the
+current release delivers in-app notifications only.
 
 ### M-Pesa STK Push
 
