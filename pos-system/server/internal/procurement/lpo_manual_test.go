@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	platformdb "pos-server/internal/platform/database"
+	"pos-server/internal/quality"
 
 	"github.com/gin-gonic/gin"
 )
@@ -183,6 +184,113 @@ func TestManualLPOItemsCanBePartiallyReceivedWithoutChangingStock(t *testing.T) 
 	}
 	if received != 2 || movementCount != 0 {
 		t.Fatalf("manual LPO receive: received=%d, stock movements=%d; want 2 and 0", received, movementCount)
+	}
+}
+
+func TestLPOReceiptRequiresPassedInspectionBeforeStockIsAdded(t *testing.T) {
+	database := newManualLPOTestDB(t)
+	ctx := context.Background()
+	var storeID string
+	if err := database.QueryRow(ctx, `SELECT id FROM stores LIMIT 1`).Scan(&storeID); err != nil {
+		t.Fatalf("load store: %v", err)
+	}
+	var userID string
+	if err := database.QueryRow(ctx, `
+		INSERT INTO users (id, name, email, password_hash, role, role_id, store_id, status, active)
+		VALUES ('lpo-quality-user', 'LPO Quality User', 'lpo-quality@example.com', 'hash', 'admin',
+			(SELECT id FROM roles WHERE name = 'admin'), ?1, 'active', TRUE)
+		RETURNING id`, storeID).Scan(&userID); err != nil {
+		t.Fatalf("insert LPO user: %v", err)
+	}
+	var supplierID string
+	if err := database.QueryRow(ctx, `INSERT INTO suppliers (name) VALUES ('Quality Supplier') RETURNING id`).Scan(&supplierID); err != nil {
+		t.Fatalf("insert supplier: %v", err)
+	}
+	var productID string
+	if err := database.QueryRow(ctx, `
+		INSERT INTO products (sku, name, unit, price_cents, cost_cents, stock_qty)
+		VALUES ('QC-001', 'Inspection-gated product', 'each', 500, 300, 0)
+		RETURNING id`).Scan(&productID); err != nil {
+		t.Fatalf("insert product: %v", err)
+	}
+	const lpoNumber = "LPO-2026-QC-001"
+	var lpoID, lpoItemID string
+	if err := database.QueryRow(ctx, `
+		INSERT INTO local_purchase_orders (supplier_id, status, expected_date, total_amount, created_by, lpo_number)
+		VALUES (?1, 'sent', '2026-10-01', 1800, ?2, ?3) RETURNING id`, supplierID, userID, lpoNumber).Scan(&lpoID); err != nil {
+		t.Fatalf("insert LPO: %v", err)
+	}
+	if err := database.QueryRow(ctx, `
+		INSERT INTO lpo_items (lpo_id, product_id, item_name, quantity_ordered, quantity_received, unit_cost, line_total)
+		VALUES (?1, ?2, 'Inspection-gated product', 6, 0, 300, 1800) RETURNING id`, lpoID, productID).Scan(&lpoItemID); err != nil {
+		t.Fatalf("insert LPO item: %v", err)
+	}
+
+	gin.SetMode(gin.TestMode)
+	handler := &LPOHandler{DB: database}
+	receive := func() *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		requestContext, _ := gin.CreateTestContext(recorder)
+		requestContext.Request = httptest.NewRequest(http.MethodPost, "/api/lpos/"+lpoID+"/receive", strings.NewReader(`{"items":[{"lpo_item_id":"`+lpoItemID+`","received_quantity":3}]}`))
+		requestContext.Params = gin.Params{{Key: "id", Value: lpoID}}
+		requestContext.Set("user_id", userID)
+		handler.ReceiveGoods(requestContext)
+		return recorder
+	}
+
+	response := receive()
+	if response.Code != http.StatusConflict {
+		t.Fatalf("uninspected receipt status=%d body=%s, want %d", response.Code, response.Body.String(), http.StatusConflict)
+	}
+	var stockQty, receivedQty, stockRows, movements int
+	if err := database.QueryRow(ctx, `SELECT stock_qty FROM products WHERE id = ?1`, productID).Scan(&stockQty); err != nil {
+		t.Fatalf("read product stock after blocked receipt: %v", err)
+	}
+	if err := database.QueryRow(ctx, `SELECT quantity_received FROM lpo_items WHERE id = ?1`, lpoItemID).Scan(&receivedQty); err != nil {
+		t.Fatalf("read LPO received quantity after blocked receipt: %v", err)
+	}
+	if err := database.QueryRow(ctx, `SELECT COUNT(*) FROM stock_levels WHERE product_id = ?1`, productID).Scan(&stockRows); err != nil {
+		t.Fatalf("count stock levels: %v", err)
+	}
+	if err := database.QueryRow(ctx, `SELECT COUNT(*) FROM stock_movements WHERE reference_id = ?1`, lpoID).Scan(&movements); err != nil {
+		t.Fatalf("count stock movements: %v", err)
+	}
+	if stockQty != 0 || receivedQty != 0 || stockRows != 0 || movements != 0 {
+		t.Fatalf("blocked LPO changed inventory: stock=%d received=%d stock rows=%d movements=%d", stockQty, receivedQty, stockRows, movements)
+	}
+
+	inspectionResponse := httptest.NewRecorder()
+	inspectionContext, _ := gin.CreateTestContext(inspectionResponse)
+	inspectionContext.Request = httptest.NewRequest(http.MethodPost, "/api/quality", strings.NewReader(
+		`{"reference":"`+lpoNumber+`","item_name":"Inspection-gated product","product_id":"`+productID+`","quantity_inspected":3,"status":"passed"}`,
+	))
+	inspectionContext.Set("user_id", userID)
+	(&quality.Handler{DB: database}).Create(inspectionContext)
+	if inspectionResponse.Code != http.StatusCreated {
+		t.Fatalf("record passed inspection status=%d body=%s", inspectionResponse.Code, inspectionResponse.Body.String())
+	}
+	response = receive()
+	if response.Code != http.StatusOK {
+		t.Fatalf("inspected receipt status=%d body=%s, want %d", response.Code, response.Body.String(), http.StatusOK)
+	}
+	if err := database.QueryRow(ctx, `SELECT stock_qty FROM products WHERE id = ?1`, productID).Scan(&stockQty); err != nil {
+		t.Fatalf("read product stock after passed inspection: %v", err)
+	}
+	if stockQty != 3 {
+		t.Fatalf("stock after passed inspection=%d, want 3", stockQty)
+	}
+	response = receive()
+	if response.Code != http.StatusConflict {
+		t.Fatalf("receipt beyond inspected quantity status=%d body=%s, want %d", response.Code, response.Body.String(), http.StatusConflict)
+	}
+	if err := database.QueryRow(ctx, `SELECT stock_qty FROM products WHERE id = ?1`, productID).Scan(&stockQty); err != nil {
+		t.Fatalf("read product stock after inspection quantity exhausted: %v", err)
+	}
+	if err := database.QueryRow(ctx, `SELECT quantity_received FROM lpo_items WHERE id = ?1`, lpoItemID).Scan(&receivedQty); err != nil {
+		t.Fatalf("read LPO received quantity after inspection quantity exhausted: %v", err)
+	}
+	if stockQty != 3 || receivedQty != 3 {
+		t.Fatalf("uninspected excess reached stock: stock=%d received=%d, want both 3", stockQty, receivedQty)
 	}
 }
 
