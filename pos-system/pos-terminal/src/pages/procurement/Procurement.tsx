@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import { LocalPurchaseOrder, Product, PurchaseRequisition, Supplier } from "@/types";
 import { DataService } from "@/api/dataService";
 import { formatMoney } from "@/hooks/money";
+import CreateLPOModal from "@/features/procurement/components/CreateLPOModal";
+import CreateSupplierModal from "@/features/procurement/components/CreateSupplierModal";
 import {
   Truck,
   Plus,
@@ -9,7 +11,6 @@ import {
   Building,
   FileCheck,
   CheckCircle2,
-  X,
   Send,
 } from "lucide-react";
 
@@ -27,22 +28,6 @@ export default function Procurement() {
   const [showSupplierModal, setShowSupplierModal] = useState(false);
   const [showLpoModal, setShowLpoModal] = useState(false);
 
-  // Supplier form
-  const [supName, setSupName] = useState("");
-  const [supContact, setSupContact] = useState("");
-  const [supTerms, setSupTerms] = useState("Net 30");
-  const [supLeadTime, setSupLeadTime] = useState("3");
-
-  // LPO form
-  const [selectedSupplierId, setSelectedSupplierId] = useState("");
-  const [expectedDate, setExpectedDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [lpoItems, setLpoItems] = useState<{
-    product_id: string;
-    product_name: string;
-    quantity: number;
-    cost: number;
-  }[]>([]);
-
   useEffect(() => {
     loadAll();
   }, []);
@@ -59,26 +44,8 @@ export default function Procurement() {
     setSuppliers(sList);
     setRequisitions(rList);
     setProducts(pList);
-    if (sList.length > 0 && !selectedSupplierId) {
-      setSelectedSupplierId(sList[0].id);
-    }
     setLoading(false);
   }
-
-  const handleCreateSupplier = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!supName.trim()) return;
-    await DataService.createSupplier({
-      name: supName.trim(),
-      contact: supContact.trim(),
-      payment_terms: supTerms,
-      lead_time_days: parseInt(supLeadTime || "1", 10),
-    });
-    setSupName("");
-    setSupContact("");
-    setShowSupplierModal(false);
-    loadAll();
-  };
 
   const handleReceiveGoods = async (lpo: LocalPurchaseOrder) => {
     if (!confirm(`Confirm receipt of all remaining items for ${lpo.lpo_number}? Catalog products will be added to inventory.`)) {
@@ -110,46 +77,6 @@ export default function Procurement() {
     }
   };
 
-  const handleAddLpoItem = () => {
-    const first = products[0];
-    setLpoItems((items) => [...items, {
-      product_id: first?.id ?? "",
-      product_name: "",
-      quantity: 10,
-      cost: first?.cost_cents ?? 0,
-    }]);
-  };
-
-  const handleCreateLpoSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedSupplierId || lpoItems.length === 0) return;
-
-    const total = lpoItems.reduce((s, it) => s + it.quantity * it.cost, 0);
-    const payload = {
-      supplier_id: selectedSupplierId,
-      expected_date: expectedDate,
-      total_amount: total,
-      items: lpoItems.map((item) => {
-        const product = products.find((p) => p.id === item.product_id);
-        return {
-          ...(item.product_id ? { product_id: item.product_id } : {}),
-          product_name: item.product_id ? product?.name ?? item.product_name : item.product_name.trim(),
-          quantity_ordered: item.quantity,
-          unit_cost: item.cost,
-        };
-      }),
-    };
-
-    setLpoError("");
-    try {
-      await DataService.createLPO(payload);
-      setShowLpoModal(false);
-      setLpoItems([]);
-      await loadAll();
-    } catch (error) {
-      setLpoError(error instanceof Error ? error.message : "Could not create this purchase order.");
-    }
-  };
 
   return (
     <div style={styles.container}>
@@ -175,8 +102,7 @@ export default function Procurement() {
             <button
               style={styles.btnPrimary}
               onClick={() => {
-                setLpoItems([]);
-                handleAddLpoItem();
+                setLpoError("");
                 setShowLpoModal(true);
               }}
             >
@@ -393,236 +319,8 @@ export default function Procurement() {
         </div>
       )}
 
-      {/* Supplier Modal */}
-      {showSupplierModal && (
-        <div className="modal-overlay">
-          <div style={styles.modalBox}>
-            <div style={styles.modalHeader}>
-              <div style={{ fontWeight: 700, fontSize: 16 }}>New Supplier Account</div>
-              <button style={styles.closeBtn} onClick={() => setShowSupplierModal(false)}>
-                <X size={18} />
-              </button>
-            </div>
-            <form onSubmit={handleCreateSupplier} style={styles.modalBody}>
-              <div>
-                <label style={styles.fieldLabel}>Supplier Name *</label>
-                <input
-                  style={styles.input}
-                  placeholder="e.g. Brookside Dairies Ltd"
-                  value={supName}
-                  onChange={(e) => setSupName(e.target.value)}
-                  required
-                />
-              </div>
-              <div>
-                <label style={styles.fieldLabel}>Contact (Phone / Email)</label>
-                <input
-                  style={styles.input}
-                  placeholder="orders@supplier.co.ke"
-                  value={supContact}
-                  onChange={(e) => setSupContact(e.target.value)}
-                />
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                <div>
-                  <label style={styles.fieldLabel}>Payment Terms</label>
-                  <select
-                    style={styles.select}
-                    value={supTerms}
-                    onChange={(e) => setSupTerms(e.target.value)}
-                  >
-                    <option value="Net 30">Net 30 Days</option>
-                    <option value="Net 15">Net 15 Days</option>
-                    <option value="Cash on Delivery">Cash on Delivery</option>
-                    <option value="Prepaid">Prepaid</option>
-                  </select>
-                </div>
-                <div>
-                  <label style={styles.fieldLabel}>Lead Time (Days)</label>
-                  <input
-                    type="number"
-                    style={styles.input}
-                    value={supLeadTime}
-                    onChange={(e) => setSupLeadTime(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
-                <button
-                  type="button"
-                  style={styles.btnSecondary}
-                  onClick={() => setShowSupplierModal(false)}
-                >
-                  Cancel
-                </button>
-                <button type="submit" style={styles.btnPrimary}>
-                  Save Supplier
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* LPO Modal */}
-      {showLpoModal && (
-        <div className="modal-overlay">
-          <div style={{ ...styles.modalBox, maxWidth: 560 }}>
-            <div style={styles.modalHeader}>
-              <div style={{ fontWeight: 700, fontSize: 16 }}>Create Local Purchase Order (LPO)</div>
-              <button style={styles.closeBtn} onClick={() => setShowLpoModal(false)}>
-                <X size={18} />
-              </button>
-            </div>
-            <form onSubmit={handleCreateLpoSubmit} style={styles.modalBody}>
-              {lpoError && (
-                <div role="alert" style={{ color: "#fca5a5", background: "#451a1a", padding: 12, borderRadius: 8 }}>
-                  {lpoError}
-                </div>
-              )}
-              <div>
-                <label style={styles.fieldLabel}>Select Supplier</label>
-                <select
-                  style={styles.select}
-                  value={selectedSupplierId}
-                  onChange={(e) => setSelectedSupplierId(e.target.value)}
-                  required
-                >
-                  {suppliers.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.payment_terms})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label style={styles.fieldLabel}>Expected Delivery Date</label>
-                <input
-                  type="date"
-                  style={styles.input}
-                  value={expectedDate}
-                  onChange={(e) => setExpectedDate(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                  <label style={styles.fieldLabel}>Purchase Items</label>
-                  <button
-                    type="button"
-                    style={{ background: "transparent", color: "#3b82f6", fontSize: 12, fontWeight: 600 }}
-                    onClick={handleAddLpoItem}
-                  >
-                    + Add Item
-                  </button>
-                </div>
-
-                <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 220, overflowY: "auto" }}>
-                  {lpoItems.map((item, idx) => (
-                    <div key={idx} style={{ display: "grid", gridTemplateColumns: "2fr 1fr 1fr auto", gap: 8, alignItems: "center" }}>
-                      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                        <select
-                          style={styles.select}
-                          value={item.product_id}
-                          onChange={(e) => {
-                            const productId = e.target.value;
-                            const product = products.find((p) => p.id === productId);
-                            setLpoItems((items) => items.map((line, lineIndex) =>
-                              lineIndex === idx
-                                ? {
-                                  ...line,
-                                  product_id: productId,
-                                  product_name: product?.name ?? "",
-                                  cost: product ? product.cost_cents : line.cost,
-                                }
-                                : line
-                            ));
-                          }}
-                        >
-                          <option value="">Manual item (not in catalog)</option>
-                          {products.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name}
-                            </option>
-                          ))}
-                        </select>
-                        {!item.product_id && (
-                          <input
-                            type="text"
-                            style={styles.input}
-                            placeholder="Manual item description"
-                            value={item.product_name}
-                            onChange={(e) => {
-                              const productName = e.target.value;
-                              setLpoItems((items) => items.map((line, lineIndex) =>
-                                lineIndex === idx ? { ...line, product_name: productName } : line
-                              ));
-                            }}
-                            required
-                          />
-                        )}
-                      </div>
-
-                      <input
-                        type="number"
-                        min="1"
-                        style={styles.input}
-                        placeholder="Qty"
-                        value={item.quantity}
-                        onChange={(e) => {
-                          const quantity = parseInt(e.target.value, 10) || 1;
-                          setLpoItems((items) => items.map((line, lineIndex) =>
-                            lineIndex === idx ? { ...line, quantity } : line
-                          ));
-                        }}
-                      />
-
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        style={styles.input}
-                        placeholder="Cost"
-                        value={item.cost / 100}
-                        onChange={(e) => {
-                          const cost = Math.round(parseFloat(e.target.value || "0") * 100);
-                          setLpoItems((items) => items.map((line, lineIndex) =>
-                            lineIndex === idx ? { ...line, cost } : line
-                          ));
-                        }}
-                      />
-
-                      <button
-                        type="button"
-                        style={{ background: "transparent", color: "#ef4444" }}
-                        onClick={() => setLpoItems((items) => items.filter((_, i) => i !== idx))}
-                      >
-                        <X size={16} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
-                <button
-                  type="button"
-                  style={styles.btnSecondary}
-                  onClick={() => setShowLpoModal(false)}
-                >
-                  Cancel
-                </button>
-                <button type="submit" style={styles.btnPrimary} disabled={lpoItems.length === 0 || !selectedSupplierId}>
-                  Generate LPO
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {showSupplierModal && <CreateSupplierModal onClose={() => setShowSupplierModal(false)} onCreated={() => { setShowSupplierModal(false); void loadAll(); }} />}
+      {showLpoModal && <CreateLPOModal suppliers={suppliers} products={products} onClose={() => setShowLpoModal(false)} onCreated={() => { setShowLpoModal(false); void loadAll(); }} />}
     </div>
   );
 }
@@ -669,19 +367,6 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 800,
     cursor: "pointer",
     boxShadow: "0 4px 14px rgba(220, 38, 38, 0.4)",
-  },
-  btnSecondary: {
-    display: "flex",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "#18181b",
-    border: "1px solid #27272a",
-    color: "#f4f4f5",
-    padding: "8px 14px",
-    borderRadius: 6,
-    fontSize: 12.5,
-    fontWeight: 700,
-    cursor: "pointer",
   },
   tabsRow: {
     display: "flex",
@@ -794,68 +479,6 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 10.5,
     color: "#a1a1aa",
     fontWeight: 600,
-  },
-  modalBox: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
-    borderRadius: 8,
-    width: "100%",
-    maxWidth: 480,
-    overflow: "hidden",
-  },
-  modalHeader: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    padding: "14px 18px",
-    borderBottom: "1px solid #27272a",
-    backgroundColor: "#18181b",
-  },
-  closeBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 4,
-    background: "#27272a",
-    border: "none",
-    color: "#a1a1aa",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    cursor: "pointer",
-  },
-  modalBody: {
-    padding: 18,
-    display: "flex",
-    flexDirection: "column",
-    gap: 12,
-  },
-  fieldLabel: {
-    display: "block",
-    fontSize: 11,
-    fontWeight: 700,
-    color: "#a1a1aa",
-    marginBottom: 4,
-  },
-  input: {
-    backgroundColor: "#09090b",
-    border: "1px solid #27272a",
-    borderRadius: 6,
-    padding: "7px 10px",
-    color: "#f4f4f5",
-    fontSize: 12.5,
-    outline: "none",
-    width: "100%",
-    boxSizing: "border-box",
-  },
-  select: {
-    backgroundColor: "#09090b",
-    border: "1px solid #27272a",
-    borderRadius: 6,
-    padding: "7px 10px",
-    color: "#f4f4f5",
-    fontSize: 12.5,
-    outline: "none",
-    width: "100%",
   },
   loadingWrap: {
     padding: 40,
