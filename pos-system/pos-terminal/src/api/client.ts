@@ -1,8 +1,12 @@
 import axios from "axios";
 
-// Set VITE_API_URL when building the Tauri app for a real deployment;
-// defaults to a local dev server.
-const baseURL = import.meta.env.VITE_API_URL || "http://localhost:8080/api";
+function apiBaseUrl(configuredUrl: string | undefined): string {
+  const base = (configuredUrl?.trim() || "http://localhost:8080").replace(/\/+$/, "");
+  return /\/api$/i.test(base) ? base : `${base}/api`;
+}
+
+// VITE_API_URL may be either the server root or its /api endpoint.
+const baseURL = apiBaseUrl(import.meta.env.VITE_API_URL);
 
 export const api = axios.create({ baseURL });
 
