@@ -3,9 +3,9 @@ import { isAxiosError } from "axios";
 import { Category, Product } from "@/types";
 import { DataService } from "@/api/dataService";
 import { formatMoney } from "@/hooks/money";
-import ProductModal from "@/components/ProductModal";
-import StockAdjustmentModal from "@/components/StockAdjustmentModal";
-import CategoryModal from "@/components/CategoryModal";
+import ProductModal from "@/features/catalog/components/ProductModal";
+import StockAdjustmentModal from "@/features/inventory/components/StockAdjustmentModal";
+import CategoryModal from "@/features/catalog/components/CategoryModal";
 import { useAuthStore } from "@/store/authStore";
 import {
   Boxes,
@@ -38,7 +38,7 @@ export default function StockMonitoring() {
   // Filters
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
-  const [stockStatusFilter, setStockStatusFilter] = useState<"all" | "low" | "out" | "inactive">("all");
+  const [stockStatusFilter, setStockStatusFilter] = useState<"all" | "low" | "out" | "inactive" | "inspection">("all");
 
   // Modals
   const [showProductModal, setShowProductModal] = useState(false);
@@ -79,6 +79,9 @@ export default function StockMonitoring() {
     (p) => p.stock_qty > 0 && p.stock_qty <= p.reorder_level
   );
   const outOfStockItems = activeProducts.filter((p) => p.stock_qty <= 0);
+  const pendingInspectionItems = activeProducts.filter(
+    (p) => p.quality_status && p.quality_status !== "passed"
+  );
 
   // Handlers
   const handleSaveProduct = async (data: Omit<Product, "id">, id?: string) => {
@@ -152,6 +155,8 @@ export default function StockMonitoring() {
       matchStatus = p.active && p.stock_qty > 0 && p.stock_qty <= p.reorder_level;
     } else if (stockStatusFilter === "out") {
       matchStatus = p.active && p.stock_qty <= 0;
+    } else if (stockStatusFilter === "inspection") {
+      matchStatus = !!p.quality_status && p.quality_status !== "passed";
     } else if (stockStatusFilter === "inactive") {
       matchStatus = !p.active;
     }
@@ -262,6 +267,26 @@ export default function StockMonitoring() {
           </div>
           <div style={styles.kpiSub}>Immediate restock required</div>
         </div>
+
+        <div
+          style={{
+            ...styles.kpiCard,
+            cursor: "pointer",
+            ...(stockStatusFilter === "inspection" ? styles.kpiCardActive : {}),
+          }}
+          onClick={() =>
+            setStockStatusFilter(stockStatusFilter === "inspection" ? "all" : "inspection")
+          }
+        >
+          <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <span style={styles.kpiLabel}>PENDING INSPECTION</span>
+            <AlertTriangle size={14} color="#f59e0b" />
+          </div>
+          <div style={{ ...styles.kpiValue, color: pendingInspectionItems.length > 0 ? "#fbbf24" : "#94a3b8" }}>
+            {pendingInspectionItems.length}
+          </div>
+          <div style={styles.kpiSub}>Held until quality sign-off</div>
+        </div>
       </div>
 
       {/* Low Stock Warning Banner if any */}
@@ -317,6 +342,7 @@ export default function StockMonitoring() {
               { id: "all", label: `All (${products.length})` },
               { id: "low", label: `Low Stock (${lowStockItems.length})` },
               { id: "out", label: `Out of Stock (${outOfStockItems.length})` },
+              { id: "inspection", label: `Pending Inspection (${pendingInspectionItems.length})` },
               { id: "inactive", label: "Inactive" },
             ].map((p) => (
               <button
@@ -426,6 +452,8 @@ export default function StockMonitoring() {
                     <td style={{ ...styles.td, textAlign: "center" }}>
                       {!p.active ? (
                         <span style={styles.statusInactive}>Inactive</span>
+                      ) : p.quality_status && p.quality_status !== "passed" ? (
+                        <span style={styles.statusPending}>Pending Inspection</span>
                       ) : isOutOfStock ? (
                         <span style={styles.statusOut}>Out of Stock</span>
                       ) : isLowStock ? (
@@ -773,6 +801,14 @@ const styles: Record<string, React.CSSProperties> = {
   statusLow: {
     backgroundColor: "rgba(234, 179, 8, 0.12)",
     color: "#facc15",
+    padding: "2px 7px",
+    borderRadius: 4,
+    fontSize: 10.5,
+    fontWeight: 700,
+  },
+  statusPending: {
+    backgroundColor: "rgba(251, 191, 36, 0.12)",
+    color: "#fbbf24",
     padding: "2px 7px",
     borderRadius: 4,
     fontSize: 10.5,
