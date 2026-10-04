@@ -1,4 +1,4 @@
-export type Role = "admin" | "manager" | "cashier" | "procurement" | "storekeeper";
+export type Role = "admin" | "manager" | "cashier" | "procurement" | "storekeeper" | "quality_control_officer" | "accountant";
 
 export interface RoleInfo {
   id: string;
@@ -31,6 +31,9 @@ export interface Category {
   name: string;
 }
 
+export type QualityStatus = "pending" | "passed" | "failed" | "rework";
+export type WriteOffReason = "expired" | "quality_failure" | "damaged" | "other";
+
 export interface Product {
   id: string;
   sku: string;
@@ -46,6 +49,36 @@ export interface Product {
   active: boolean;
   batch_number?: string;
   expiry_date?: string;
+  quality_status?: QualityStatus;
+  inspection_reference?: string;
+  packaging_method?: string;
+  packaging_material?: string;
+  packaging_units_per_batch?: number;
+  packaging_material_qty?: number;
+}
+
+export interface WriteOffRecord {
+  id: string;
+  product_id: string;
+  product_name: string;
+  quantity: number;
+  reason: WriteOffReason;
+  notes?: string;
+  status: "pending" | "approved" | "rejected";
+  requested_by: string;
+  notified_roles: string[];
+  created_at: string;
+}
+
+export interface ExpenseEntry {
+  id: string;
+  category: "salaries" | "power" | "water" | "machinery_maintenance" | "packaging" | "other";
+  vendor?: string;
+  amount_cents: number;
+  frequency: "recurrent" | "one_off";
+  notes?: string;
+  status: "pending" | "approved" | "paid";
+  created_at: string;
 }
 
 export interface Customer {
