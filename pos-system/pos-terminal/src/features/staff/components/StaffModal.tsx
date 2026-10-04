@@ -69,7 +69,7 @@ export default function StaffModal({ roles, stores, onClose, onSave }: Props) {
             <UserPlus size={18} color="#3b82f6" />
             <div>
               <h2 style={styles.title}>New Staff Account</h2>
-              <div style={styles.subtitle}>Create a manager, cashier, or admin account</div>
+              <div style={styles.subtitle}>Create staff accounts and assign store or quality roles</div>
             </div>
           </div>
           <button style={styles.closeBtn} onClick={onClose} disabled={submitting}>
@@ -130,7 +130,7 @@ export default function StaffModal({ roles, stores, onClose, onSave }: Props) {
               >
                 {roles.map((r) => (
                   <option key={r.id} value={r.id}>
-                    {r.name.toUpperCase()} {r.description ? `(${r.description})` : ""}
+                    {r.name.toUpperCase().replace(/_/g, " ")} {r.description ? `(${r.description})` : ""}
                   </option>
                 ))}
               </select>
