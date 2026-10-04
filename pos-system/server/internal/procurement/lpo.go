@@ -3,6 +3,7 @@ package procurement
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -347,8 +348,8 @@ func (h *LPOHandler) ReceiveGoods(c *gin.Context) {
 
 	var storeID string
 
-	var currentStatus string
-	err = tx.QueryRow(ctx, `SELECT status FROM local_purchase_orders WHERE id = ?1`, id).Scan(&currentStatus)
+	var currentStatus, lpoNumber string
+	err = tx.QueryRow(ctx, `SELECT status, lpo_number FROM local_purchase_orders WHERE id = ?1`, id).Scan(&currentStatus, &lpoNumber)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "LPO not found"})
 		return
@@ -388,6 +389,32 @@ func (h *LPOHandler) ReceiveGoods(c *gin.Context) {
 		if received+item.ReceivedQuantity > ordered {
 			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("cannot receive more than ordered. Ordered: %d, Received: %d, New: %d", ordered, received, item.ReceivedQuantity)})
 			return
+		}
+
+		if productID != "" {
+			var inspectionID string
+			err = tx.QueryRow(ctx, `
+				SELECT id FROM quality_inspections
+				WHERE reference = ?1 AND product_id = ?2 AND status = 'passed'
+					AND quantity_inspected - quantity_released >= ?3
+				ORDER BY inspected_at ASC LIMIT 1`,
+				lpoNumber, productID, item.ReceivedQuantity).Scan(&inspectionID)
+			if errors.Is(err, sql.ErrNoRows) {
+				c.JSON(http.StatusConflict, gin.H{"error": "a passed quality inspection for this LPO, product, and quantity is required before stock can be received"})
+				return
+			}
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "could not verify quality inspection"})
+				return
+			}
+			if _, err = tx.Exec(ctx, `
+				UPDATE quality_inspections
+				SET quantity_released = quantity_released + ?1
+				WHERE id = ?2 AND quantity_inspected - quantity_released >= ?1`,
+				item.ReceivedQuantity, inspectionID); err != nil {
+				c.JSON(http.StatusConflict, gin.H{"error": "quality inspection quantity was already released"})
+				return
+			}
 		}
 
 		// Update lpo_items
