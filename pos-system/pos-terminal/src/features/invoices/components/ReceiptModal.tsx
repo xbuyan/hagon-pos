@@ -37,8 +37,8 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
   };
 
   return (
-    <div className="modal-overlay">
-      <div style={styles.modalBox}>
+    <div className="modal-overlay receipt-print-overlay">
+      <div style={styles.modalBox} className="receipt-print-modal">
         {/* Modal Top Actions Header (hidden during print) */}
         <div style={styles.modalHeader} className="no-print">
           <div style={styles.headerLeft}>
@@ -79,7 +79,7 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
         </div>
 
         {/* Scrollable Receipt Body */}
-        <div style={styles.paperWrap}>
+        <div style={styles.paperWrap} className="receipt-print-paper">
           {format === "thermal" ? (
             /* THERMAL 80MM RECEIPT VIEW */
             <div style={styles.thermalReceipt} className="receipt-thermal-container">
@@ -290,7 +290,7 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
         {/* Modal Bottom Actions (hidden during print) */}
         <div style={styles.modalFooter} className="no-print">
           <div style={styles.actionButtons}>
-            <button style={styles.printBtn} onClick={handlePrint}>
+            <button style={styles.printBtn} onClick={handlePrint} title="Open the system print dialog and choose any printer connected to this POS">
               <Printer size={16} />
               <span>Print {format === "thermal" ? "Thermal (80mm)" : "A4 Invoice"}</span>
             </button>
@@ -300,6 +300,7 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
               <span>Server PDF</span>
             </button>
           </div>
+          <span style={styles.printHint}>Choose any printer installed on this POS in the system print dialog.</span>
           {pdfError && <span role="alert" style={{ color: "#f87171", fontSize: 11 }}>{pdfError}</span>}
 
           <div style={styles.rightActions}>
@@ -486,6 +487,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   modalFooter: {
     display: "flex",
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
     padding: "12px 18px",
@@ -495,6 +497,11 @@ const styles: Record<string, React.CSSProperties> = {
   actionButtons: {
     display: "flex",
     gap: 10,
+  },
+  printHint: {
+    alignSelf: "center",
+    color: "#a1a1aa",
+    fontSize: 10.5,
   },
   printBtn: {
     display: "flex",

@@ -1,6 +1,6 @@
 import { Product } from "@/types";
 import { formatMoney } from "@/hooks/money";
-import styles from "../styles/ProductGrid.module.css";
+import styles from "./ProductGrid.module.css";
 
 interface Props {
   products: Product[];

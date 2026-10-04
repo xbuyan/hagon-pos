@@ -161,6 +161,10 @@ func (h *UserHandler) Create(c *gin.Context) {
 	// Create user
 
 	var id string
+	storedRoleName := roleName
+	if roleName == "quality_control_officer" {
+		storedRoleName = "storekeeper"
+	}
 
 	err = h.DB.QueryRow(
 		ctx,
@@ -192,7 +196,7 @@ func (h *UserHandler) Create(c *gin.Context) {
 		hash,
 		req.RoleID,
 		req.StoreID,
-		roleName,
+		storedRoleName,
 	).Scan(&id)
 
 	if err != nil {
@@ -230,6 +234,7 @@ func (h *UserHandler) Create(c *gin.Context) {
 		"id":       id,
 		"name":     req.Name,
 		"email":    req.Email,
+		"role":     roleName,
 		"role_id":  req.RoleID,
 		"store_id": req.StoreID,
 		"status":   "active",

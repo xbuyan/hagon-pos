@@ -43,11 +43,12 @@ func (h *AuthHandler) Login(c *gin.Context) {
 			u.name,
 			u.email,
 			u.password_hash,
-			u.role,
+			COALESCE(r.name, u.role),
 			u.active,
 			COALESCE(u.store_id, ''),
 			COALESCE(s.name, '')
 		FROM users u
+		LEFT JOIN roles r ON r.id = u.role_id
 		LEFT JOIN stores s ON s.id = u.store_id
 		WHERE u.email = ?1
 		`,
@@ -133,11 +134,12 @@ func (h *AuthHandler) Me(c *gin.Context) {
 			u.id,
 			u.name,
 			u.email,
-			u.role,
+			COALESCE(r.name, u.role),
 			u.active,
 			COALESCE(u.store_id, ''),
 			COALESCE(s.name, '')
 		FROM users u
+		LEFT JOIN roles r ON r.id = u.role_id
 		LEFT JOIN stores s ON s.id = u.store_id
 		WHERE u.id = ?1
 		`,

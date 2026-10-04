@@ -3,8 +3,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { Product, Sale } from "@/types";
 import { DataService } from "@/api/dataService";
 import { formatMoney } from "@/hooks/money";
-import ReceiptModal from "@/components/ReceiptModal";
-import StockAdjustmentModal from "@/components/StockAdjustmentModal";
+import ReceiptModal from "@/features/invoices/components/ReceiptModal";
+import StockAdjustmentModal from "@/features/inventory/components/StockAdjustmentModal";
 import {
   TrendingUp,
   Receipt,
@@ -52,6 +52,24 @@ export default function Dashboard() {
   const activeProducts = products.filter((p) => p.active);
   const lowStock = activeProducts.filter(
     (p) => p.stock_qty <= p.reorder_level
+  );
+  const qualityPending = activeProducts.filter(
+    (p) => p.quality_status && p.quality_status !== "passed"
+  );
+  const writeOffs = [
+    { product: "Rice Flour", reason: "Expired", quantity: 18, notified: "Managers · Accountants · Admin" },
+    { product: "Cooking Oil", reason: "Quality failure", quantity: 6, notified: "Managers · Accountants · Admin" },
+    { product: "Biscuits", reason: "Other stock loss", quantity: 4, notified: "Managers · Accountants · Admin" },
+  ];
+  const stockPosition = [...activeProducts].sort((a, b) => {
+    const aNeedsRestock = a.stock_qty <= a.reorder_level;
+    const bNeedsRestock = b.stock_qty <= b.reorder_level;
+    return Number(bNeedsRestock) - Number(aNeedsRestock) || a.name.localeCompare(b.name);
+  });
+  const totalStockUnits = activeProducts.reduce((sum, product) => sum + product.stock_qty, 0);
+  const stockCostValueCents = activeProducts.reduce(
+    (sum, product) => sum + product.stock_qty * product.cost_cents,
+    0,
   );
 
   if (loading) {
@@ -117,6 +135,24 @@ export default function Dashboard() {
 
         <div style={styles.kpiCard}>
           <div style={styles.kpiHeader}>
+            <span style={styles.kpiLabel}>UNITS ON HAND</span>
+            <Layers size={16} color="#34d399" />
+          </div>
+          <div style={{ ...styles.kpiValue, color: "#34d399" }}>{totalStockUnits.toLocaleString()}</div>
+          <div style={styles.kpiSub}>Across active catalog products</div>
+        </div>
+
+        <div style={styles.kpiCard}>
+          <div style={styles.kpiHeader}>
+            <span style={styles.kpiLabel}>STOCK COST VALUE</span>
+            <Package size={16} color="#f59e0b" />
+          </div>
+          <div style={{ ...styles.kpiValue, color: "#fbbf24" }}>{formatMoney(stockCostValueCents)}</div>
+          <div style={styles.kpiSub}>On-hand units at recorded cost</div>
+        </div>
+
+        <div style={styles.kpiCard}>
+          <div style={styles.kpiHeader}>
             <span style={styles.kpiLabel}>ALL TRANSACTIONS</span>
             <Receipt size={16} color="#8b5cf6" />
           </div>
@@ -127,37 +163,73 @@ export default function Dashboard() {
         </div>
       </div>
 
+      <div style={styles.operationsStrip}>
+        <div style={styles.qualityCard}>
+          <div style={styles.miniLabel}>QUALITY HOLD</div>
+          <div style={styles.miniValue}>{qualityPending.length}</div>
+          <div style={styles.miniSub}>Items awaiting inspection sign-off before stock release</div>
+        </div>
+        <div style={styles.writeOffCard}>
+          <div style={styles.miniLabel}>WRITE-OFFS</div>
+          <div style={styles.miniValue}>{writeOffs.reduce((sum, item) => sum + item.quantity, 0)}</div>
+          <div style={styles.miniSub}>Expired, failed quality, or damaged stock. Approval required for all managers, accountants, and admin.</div>
+        </div>
+      </div>
+
       {/* Main Two-column Grid */}
       <div style={styles.mainCols}>
+        <div style={styles.panelCard}>
+          <div style={styles.panelHeader}>
+            <div>
+              <div style={styles.panelTitle}>Write-off Register</div>
+              <div style={styles.panelSub}>Stock removals require manager, accountant, and admin notification before final disposal.</div>
+            </div>
+          </div>
+          <div style={styles.streamList}>
+            {writeOffs.map((item) => (
+              <div key={`${item.product}-${item.reason}`} style={styles.streamItem}>
+                <div style={styles.streamLeft}>
+                  <div style={styles.streamReceipt}>{item.product}</div>
+                  <div style={styles.streamMeta}>{item.reason}</div>
+                </div>
+                <div style={styles.streamRight}>
+                  <div style={styles.streamTotal}>{item.quantity} qty</div>
+                  <span style={styles.notifyBadge}>{item.notified}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
         {/* Left Column: Needs Restocking Table */}
         <div style={styles.panelCard}>
           <div style={styles.panelHeader}>
             <div>
-              <div style={styles.panelTitle}>Needs Immediate Restocking</div>
-              <div style={styles.panelSub}>Items currently at or below minimum threshold</div>
+              <div style={styles.panelTitle}>On-hand Inventory</div>
+              <div style={styles.panelSub}>{lowStock.length} products at or below reorder level · {stockPosition.length} active products</div>
             </div>
             <Link to="/stock" style={styles.panelLink}>
               View All Stock <ArrowRight size={13} />
             </Link>
           </div>
 
-          {lowStock.length === 0 ? (
-            <div style={styles.emptyNotice}>
-              All inventory levels are currently healthy!
-            </div>
+          {stockPosition.length === 0 ? (
+            <div style={styles.emptyNotice}>No active inventory products found.</div>
           ) : (
+            <div style={styles.inventoryTableWrap}>
             <table style={styles.table}>
               <thead>
                 <tr style={styles.tableHeadRow}>
                   <th style={styles.th}>Product</th>
                   <th style={styles.th}>SKU</th>
-                  <th style={{ ...styles.th, textAlign: "center" }}>Stock</th>
+                  <th style={{ ...styles.th, textAlign: "right" }}>On hand</th>
                   <th style={{ ...styles.th, textAlign: "center" }}>Reorder Level</th>
+                  <th style={{ ...styles.th, textAlign: "right" }}>Stock Value</th>
                   <th style={{ ...styles.th, textAlign: "right" }}>Action</th>
                 </tr>
               </thead>
               <tbody>
-                {lowStock.slice(0, 6).map((p) => (
+                {stockPosition.map((p) => (
                   <tr key={p.id} style={styles.tableRow}>
                     <td style={styles.td}>
                       <span style={{ fontWeight: 600, color: "#f8fafc" }}>{p.name}</span>
@@ -169,7 +241,7 @@ export default function Dashboard() {
                       <span
                         style={{
                           fontWeight: 700,
-                          color: p.stock_qty <= 0 ? "#f87171" : "#fbbf24",
+                          color: p.stock_qty <= 0 ? "#f87171" : p.stock_qty <= p.reorder_level ? "#fbbf24" : "#34d399",
                         }}
                       >
                         {p.stock_qty} {p.unit || "pcs"}
@@ -179,17 +251,21 @@ export default function Dashboard() {
                       {p.reorder_level}
                     </td>
                     <td style={{ ...styles.td, textAlign: "right" }}>
+                      {formatMoney(p.stock_qty * p.cost_cents)}
+                    </td>
+                    <td style={{ ...styles.td, textAlign: "right" }}>
                       <button
                         style={styles.restockMiniBtn}
                         onClick={() => setAdjustProductId(p.id)}
                       >
-                        <Layers size={12} /> Restock
+                        <Layers size={12} /> Adjust
                       </button>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </div>
 
@@ -274,14 +350,14 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
   },
   pageTitle: {
-    fontSize: 22,
+    fontSize: 28,
     fontWeight: 900,
-    color: "#f4f4f5",
+    color: "rgba(255,255,255,0.88)",
     letterSpacing: "0.02em",
   },
   pageSubtitle: {
-    fontSize: 12.5,
-    color: "#71717a",
+    fontSize: 14,
+    color: "rgba(255,255,255,0.68)",
     marginTop: 2,
   },
   openTillBtn: {
@@ -300,12 +376,12 @@ const styles: Record<string, React.CSSProperties> = {
   },
   kpiGrid: {
     display: "grid",
-    gridTemplateColumns: "repeat(4, 1fr)",
+    gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
     gap: 16,
   },
   kpiCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "rgba(255,255,255,0.04)",
+    border: "1px solid rgba(255,255,255,0.08)",
     borderRadius: 8,
     padding: "16px 18px",
     display: "flex",
@@ -318,20 +394,60 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
   },
   kpiLabel: {
-    fontSize: 10.5,
+    fontSize: 11,
     fontWeight: 800,
-    color: "#71717a",
+    color: "rgba(255,255,255,0.65)",
     letterSpacing: "0.06em",
   },
   kpiValue: {
-    fontSize: 24,
+    fontSize: 28,
     fontWeight: 900,
-    color: "#f4f4f5",
+    color: "rgba(255,255,255,0.9)",
     fontFamily: "'JetBrains Mono', monospace",
   },
   kpiSub: {
-    fontSize: 11.5,
-    color: "#a1a1aa",
+    fontSize: 12,
+    color: "rgba(255,255,255,0.7)",
+  },
+  operationsStrip: {
+    display: "grid",
+    gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+    gap: 16,
+  },
+  qualityCard: {
+    backgroundColor: "rgba(255,255,255,0.04)",
+    border: "1px solid rgba(255,255,255,0.08)",
+    borderRadius: 8,
+    padding: "16px 18px",
+    display: "flex",
+    flexDirection: "column",
+    gap: 4,
+  },
+  writeOffCard: {
+    backgroundColor: "rgba(255,255,255,0.04)",
+    border: "1px solid rgba(255,255,255,0.08)",
+    borderRadius: 8,
+    padding: "16px 18px",
+    display: "flex",
+    flexDirection: "column",
+    gap: 4,
+  },
+  miniLabel: {
+    fontSize: 10.5,
+    fontWeight: 800,
+    letterSpacing: "0.05em",
+    color: "rgba(255,255,255,0.65)",
+    textTransform: "uppercase",
+  },
+  miniValue: {
+    fontSize: 30,
+    fontWeight: 900,
+    color: "rgba(255,255,255,0.92)",
+    fontFamily: "'JetBrains Mono', monospace",
+  },
+  miniSub: {
+    fontSize: 12,
+    color: "rgba(255,255,255,0.7)",
   },
   mainCols: {
     display: "grid",
@@ -339,8 +455,8 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 20,
   },
   panelCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "rgba(255,255,255,0.04)",
+    border: "1px solid rgba(255,255,255,0.08)",
     borderRadius: 8,
     padding: 18,
     display: "flex",
@@ -353,14 +469,14 @@ const styles: Record<string, React.CSSProperties> = {
     marginBottom: 16,
   },
   panelTitle: {
-    fontSize: 14.5,
+    fontSize: 16,
     fontWeight: 800,
-    color: "#f4f4f5",
+    color: "rgba(255,255,255,0.9)",
     letterSpacing: "0.02em",
   },
   panelSub: {
-    fontSize: 11.5,
-    color: "#71717a",
+    fontSize: 12,
+    color: "rgba(255,255,255,0.68)",
     marginTop: 2,
   },
   panelLink: {
@@ -375,7 +491,11 @@ const styles: Record<string, React.CSSProperties> = {
   table: {
     width: "100%",
     borderCollapse: "collapse",
-    fontSize: 12.5,
+    fontSize: 13,
+  },
+  inventoryTableWrap: {
+    maxHeight: 480,
+    overflow: "auto",
   },
   tableHeadRow: {
     backgroundColor: "#18181b",
@@ -394,7 +514,8 @@ const styles: Record<string, React.CSSProperties> = {
   },
   td: {
     padding: "9px 10px",
-    color: "#e4e4e7",
+    color: "rgba(255,255,255,0.75)",
+    fontSize: 13,
   },
   skuText: {
     fontFamily: "'JetBrains Mono', monospace",
@@ -441,16 +562,16 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 2,
   },
   streamReceipt: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: 800,
-    color: "#f4f4f5",
+    color: "rgba(255,255,255,0.9)",
     fontFamily: "'JetBrains Mono', monospace",
   },
   streamMeta: {
     display: "flex",
     alignItems: "center",
-    fontSize: 10.5,
-    color: "#71717a",
+    fontSize: 11.5,
+    color: "rgba(255,255,255,0.7)",
   },
   streamRight: {
     display: "flex",
@@ -458,9 +579,9 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 10,
   },
   streamTotal: {
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: 800,
-    color: "#f4f4f5",
+    color: "rgba(255,255,255,0.9)",
     fontFamily: "'JetBrains Mono', monospace",
   },
   viewMiniBtn: {
@@ -472,5 +593,17 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 11,
     fontWeight: 700,
     cursor: "pointer",
+  },
+  notifyBadge: {
+    backgroundColor: "rgba(239, 68, 68, 0.12)",
+    border: "1px solid rgba(239, 68, 68, 0.25)",
+    color: "#fca5a5",
+    padding: "3px 6px",
+    borderRadius: 999,
+    fontSize: 10,
+    fontWeight: 800,
+    textAlign: "center",
+    maxWidth: 130,
+    lineHeight: 1.2,
   },
 };

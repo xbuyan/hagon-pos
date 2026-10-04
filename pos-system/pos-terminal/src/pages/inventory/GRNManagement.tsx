@@ -3,13 +3,15 @@ import { isAxiosError } from "axios";
 import {
   CreateGRNItem,
   GoodsReceivedNote,
-  GRNItem,
   Product,
   Supplier,
 } from "@/types";
 import { DataService } from "@/api/dataService";
 import { OfflineEngine } from "@/api/offlineEngine";
 import { formatMoney } from "@/hooks/money";
+import GRNItemsEditor from "@/features/grn/components/GRNItemsEditor";
+import { grnTableStyles } from "@/features/grn/grnTableStyles";
+import type { GRNLineForm } from "@/features/grn/types";
 import {
   FileCheck,
   Plus,
@@ -18,14 +20,6 @@ import {
   X,
   CheckCircle2,
 } from "lucide-react";
-
-interface GRNLineForm extends GRNItem {
-  product_mode: "catalog" | "manual";
-  manual_sku: string;
-  manual_unit: string;
-  manual_price_cents: number;
-  manual_reorder_level: number;
-}
 
 function getGRNErrorMessage(error: unknown, fallback: string): string {
   if (isAxiosError<{ error?: string }>(error)) {
@@ -163,10 +157,13 @@ export default function GRNManagement() {
       (item.product_mode === "manual" && (!item.product_name.trim() || !item.manual_sku.trim() || !item.manual_unit.trim())) ||
       item.expected_qty < 0 || item.received_qty < 0 || item.damaged_qty < 0 ||
       item.rejected_qty < 0 || item.free_qty < 0 || item.unit_cost_cents < 0 ||
-      item.damaged_qty + item.rejected_qty > item.received_qty ||
+      item.damaged_qty > item.received_qty - item.rejected_qty ||
       (item.received_qty === 0 && item.free_qty === 0)
     )) {
-      setFormError("Check every product and quantity. Damaged and rejected quantities cannot exceed received quantity.");
+      const invalid = items.find((item) => item.damaged_qty > item.received_qty - item.rejected_qty);
+      setFormError(invalid
+        ? `${invalid.product_name || "A product"}: damaged (${invalid.damaged_qty}) plus rejected (${invalid.rejected_qty}) units cannot exceed received (${invalid.received_qty}).`
+        : "Check every product and quantity. Quantities and unit cost must be non-negative, and each line needs received or free units.");
       return;
     }
     const freight = Number(freightStr);
@@ -228,6 +225,7 @@ export default function GRNManagement() {
   };
 
   const totalValueSum = grnList.reduce((s, g) => s + g.total_value_cents, 0);
+  const pendingInspectionProducts = products.filter((product) => product.active && product.quality_status && product.quality_status !== "passed");
 
   return (
     <div style={styles.container}>
@@ -252,6 +250,15 @@ export default function GRNManagement() {
       </div>
 
       {loadError && <div role="alert" style={styles.formError}>{loadError}</div>}
+
+      {pendingInspectionProducts.length > 0 && (
+        <div style={styles.pendingInspectionBanner}>
+          <div>
+            <strong>Procurement hold:</strong> {pendingInspectionProducts.length} item(s) are awaiting quality inspection and cannot be released to stock until approved.
+          </div>
+          <div style={styles.pendingInspectionMeta}>GRN is still valid; stock remains blocked until quality sign-off.</div>
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div style={styles.kpiGrid}>
@@ -504,215 +511,7 @@ export default function GRNManagement() {
                 </div>
               </div>
 
-              {/* GRN Line Items Table */}
-              <div style={styles.itemsSection}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                  <span style={{ fontSize: 13, fontWeight: 700, color: "#ffffff" }}>Delivered Products Breakdown</span>
-                  <button
-                    type="button"
-                    style={styles.addItemBtn}
-                    onClick={handleAddItem}
-                  >
-                    + Add Delivered Item
-                  </button>
-                </div>
-
-                {items.length === 0 ? (
-                  <div style={styles.emptyItems}>No products added yet. Use “Add Delivered Item” to start.</div>
-                ) : null}
-
-                <div style={styles.itemsTableWrap}>
-                  <table style={styles.subTable}>
-                    <thead>
-                      <tr style={styles.subTableHead}>
-                        <th>Product Item</th>
-                        <th style={{ textAlign: "center" }}>Expected</th>
-                        <th style={{ textAlign: "center" }}>Received</th>
-                        <th style={{ textAlign: "center" }}>Damaged</th>
-                        <th style={{ textAlign: "center" }}>Rejected</th>
-                        <th style={{ textAlign: "center" }}>Free</th>
-                        <th style={{ textAlign: "right" }}>Unit Cost (KES)</th>
-                        <th style={{ textAlign: "right" }}>Total</th>
-                        <th></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {items.map((it, idx) => (
-                        <tr key={it.id} style={styles.subTableRow}>
-                          <td>
-                            <select
-                              style={styles.selectSmall}
-                              value={it.product_mode === "manual" ? "__manual__" : it.product_id}
-                              onChange={(e) => {
-                                if (e.target.value === "__manual__") {
-                                  handleUpdateItem(idx, {
-                                    product_id: "",
-                                    product_name: "",
-                                    product_mode: "manual",
-                                    manual_sku: "",
-                                    manual_unit: "each",
-                                    manual_price_cents: 0,
-                                    manual_reorder_level: 0,
-                                  });
-                                  return;
-                                }
-                                const prod = products.find((p) => p.id === e.target.value);
-                                handleUpdateItem(idx, {
-                                  product_id: e.target.value,
-                                  product_name: prod ? prod.name : "Product",
-                                  unit_cost_cents: prod ? prod.cost_cents : it.unit_cost_cents,
-                                  product_mode: "catalog",
-                                  manual_sku: prod?.sku || "",
-                                  manual_unit: prod?.unit || "each",
-                                  manual_price_cents: prod?.price_cents || 0,
-                                  manual_reorder_level: prod?.reorder_level || 0,
-                                });
-                              }}
-                            >
-                              <option value="__manual__">Enter product manually…</option>
-                              {products.map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.name} ({p.sku})
-                                </option>
-                              ))}
-                            </select>
-                            {it.product_mode === "manual" && (
-                              <div style={{ display: "grid", gap: 5, marginTop: 6 }}>
-                                <input
-                                  style={styles.selectSmall}
-                                  placeholder="Product name *"
-                                  value={it.product_name}
-                                  onChange={(e) => handleUpdateItem(idx, { product_name: e.target.value })}
-                                  required
-                                />
-                                <input
-                                  style={styles.selectSmall}
-                                  placeholder="Unique SKU *"
-                                  value={it.manual_sku}
-                                  onChange={(e) => handleUpdateItem(idx, { manual_sku: e.target.value })}
-                                  required
-                                />
-                                <input
-                                  style={styles.selectSmall}
-                                  placeholder="Unit (e.g. bottle)"
-                                  value={it.manual_unit}
-                                  onChange={(e) => handleUpdateItem(idx, { manual_unit: e.target.value })}
-                                  required
-                                />
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step="0.01"
-                                  style={styles.selectSmall}
-                                  placeholder="Selling price (KES)"
-                                  value={it.manual_price_cents / 100}
-                                  onChange={(e) => handleUpdateItem(idx, { manual_price_cents: Math.round(Number(e.target.value || 0) * 100) })}
-                                />
-                                <input
-                                  type="number"
-                                  min="0"
-                                  style={styles.selectSmall}
-                                  placeholder="Reorder level"
-                                  value={it.manual_reorder_level}
-                                  onChange={(e) => handleUpdateItem(idx, { manual_reorder_level: Number(e.target.value) || 0 })}
-                                />
-                              </div>
-                            )}
-                          </td>
-
-                          <td style={{ textAlign: "center" }}>
-                            <input
-                              type="number"
-                              min="0"
-                              style={styles.numInput}
-                              value={it.expected_qty}
-                              onChange={(e) =>
-                                handleUpdateItem(idx, { expected_qty: parseInt(e.target.value) || 0 })
-                              }
-                            />
-                          </td>
-
-                          <td style={{ textAlign: "center" }}>
-                            <input
-                              type="number"
-                              min="0"
-                              style={styles.numInput}
-                              value={it.rejected_qty}
-                              onChange={(e) =>
-                                handleUpdateItem(idx, { rejected_qty: parseInt(e.target.value) || 0 })
-                              }
-                            />
-                          </td>
-
-                          <td style={{ textAlign: "center" }}>
-                            <input
-                              type="number"
-                              min="0"
-                              style={styles.numInput}
-                              value={it.free_qty}
-                              onChange={(e) =>
-                                handleUpdateItem(idx, { free_qty: parseInt(e.target.value) || 0 })
-                              }
-                            />
-                          </td>
-
-                          <td style={{ textAlign: "center" }}>
-                            <input
-                              type="number"
-                              min="0"
-                              style={{ ...styles.numInput, color: "#10b981", fontWeight: 700 }}
-                              value={it.received_qty}
-                              onChange={(e) =>
-                                handleUpdateItem(idx, { received_qty: parseInt(e.target.value) || 0 })
-                              }
-                            />
-                          </td>
-
-                          <td style={{ textAlign: "center" }}>
-                            <input
-                              type="number"
-                              min="0"
-                              style={{ ...styles.numInput, color: it.damaged_qty > 0 ? "#ef4444" : "#a1a1aa" }}
-                              value={it.damaged_qty}
-                              onChange={(e) =>
-                                handleUpdateItem(idx, { damaged_qty: parseInt(e.target.value) || 0 })
-                              }
-                            />
-                          </td>
-
-                          <td style={{ textAlign: "right" }}>
-                            <input
-                              type="number"
-                              step="0.01"
-                              style={{ ...styles.numInput, width: 80, textAlign: "right" }}
-                              value={it.unit_cost_cents / 100}
-                              onChange={(e) =>
-                                handleUpdateItem(idx, {
-                                  unit_cost_cents: Math.round(parseFloat(e.target.value || "0") * 100),
-                                })
-                              }
-                            />
-                          </td>
-
-                          <td style={{ textAlign: "right", fontWeight: 700, color: "#ffffff" }}>
-                            {formatMoney(it.line_total_cents)}
-                          </td>
-
-                          <td style={{ textAlign: "center" }}>
-                            <button
-                              type="button"
-                              style={{ background: "transparent", color: "#ef4444" }}
-                              onClick={() => handleRemoveItem(idx)}
-                            >
-                              <X size={15} />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+              <GRNItemsEditor items={items} products={products} onAddItem={handleAddItem} onUpdateItem={handleUpdateItem} onRemoveItem={handleRemoveItem} />
 
               {formError && <div role="alert" style={styles.formError}>{formError}</div>}
 
@@ -786,9 +585,9 @@ export default function GRNManagement() {
                 </div>
               </div>
 
-              <table style={styles.subTable}>
+              <table style={grnTableStyles.subTable}>
                 <thead>
-                  <tr style={styles.subTableHead}>
+                  <tr style={grnTableStyles.subTableHead}>
                     <th>Item</th>
                     <th style={{ textAlign: "center" }}>Expected</th>
                     <th style={{ textAlign: "center" }}>Received</th>
@@ -801,7 +600,7 @@ export default function GRNManagement() {
                 </thead>
                 <tbody>
                   {selectedGrn.items.map((it, idx) => (
-                    <tr key={idx} style={styles.subTableRow}>
+                    <tr key={idx} style={grnTableStyles.subTableRow}>
                       <td style={{ fontWeight: 600, color: "#ffffff" }}>{it.product_name}</td>
                       <td style={{ textAlign: "center" }}>{it.expected_qty}</td>
                       <td style={{ textAlign: "center", color: "#10b981", fontWeight: 700 }}>{it.received_qty}</td>
@@ -1049,19 +848,6 @@ const styles: Record<string, React.CSSProperties> = {
     outline: "none",
     width: "100%",
   },
-  itemsSection: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
-    borderRadius: 10,
-    padding: 14,
-  },
-  addItemBtn: {
-    background: "transparent",
-    color: "#ef4444",
-    fontSize: 12,
-    fontWeight: 700,
-    cursor: "pointer",
-  },
   formError: {
     color: "#fca5a5",
     backgroundColor: "rgba(239, 68, 68, 0.12)",
@@ -1070,47 +856,20 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "8px 10px",
     fontSize: 12,
   },
-  emptyItems: {
-    color: "#a1a1aa",
-    padding: "12px 4px",
-    fontSize: 12,
+  pendingInspectionBanner: {
+    display: "flex",
+    flexDirection: "column",
+    gap: 4,
+    padding: "12px 14px",
+    borderRadius: 8,
+    backgroundColor: "rgba(245, 158, 11, 0.12)",
+    border: "1px solid rgba(245, 158, 11, 0.35)",
+    color: "#fbbf24",
+    fontSize: 12.5,
   },
-  itemsTableWrap: {
-    overflowX: "auto",
-  },
-  subTable: {
-    width: "100%",
-    borderCollapse: "collapse",
-    fontSize: 12,
-    marginTop: 6,
-  },
-  subTableHead: {
-    backgroundColor: "#18181c",
-    color: "#a1a1aa",
-    fontSize: 11,
-    borderBottom: "1px solid #27272a",
-  },
-  subTableRow: {
-    borderBottom: "1px solid #1f1f23",
-  },
-  selectSmall: {
-    backgroundColor: "#0d0d10",
-    border: "1px solid #27272a",
-    borderRadius: 6,
-    padding: "6px",
-    color: "#fff",
-    fontSize: 12,
-    width: "100%",
-  },
-  numInput: {
-    backgroundColor: "#0d0d10",
-    border: "1px solid #27272a",
-    borderRadius: 6,
-    padding: "5px",
-    color: "#fff",
-    fontSize: 12,
-    width: 60,
-    textAlign: "center",
+  pendingInspectionMeta: {
+    color: "#fcd34d",
+    fontSize: 11.5,
   },
   modalFooter: {
     display: "flex",
