@@ -4,8 +4,8 @@ import { DataService } from "@/api/dataService";
 import { OfflineEngine } from "@/api/offlineEngine";
 import { useCartStore } from "@/store/cartStore";
 import { formatMoney } from "@/hooks/money";
-import CheckoutModal from "@/components/CheckoutModal";
-import ReceiptModal from "@/components/ReceiptModal";
+import CheckoutModal from "@/features/pos/components/CheckoutModal";
+import ReceiptModal from "@/features/invoices/components/ReceiptModal";
 import {
   Search,
   Barcode,
