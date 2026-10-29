@@ -41,18 +41,19 @@ type Category struct {
 }
 
 type Product struct {
-	ID           string  `json:"id"`
-	SKU          string  `json:"sku"`
-	Name         string  `json:"name"`
-	CategoryID   *string `json:"category_id"`
-	CategoryName string  `json:"category_name,omitempty"`
-	PriceCents   int64   `json:"price_cents"`
-	CostCents    int64   `json:"cost_cents"`
-	StockQty     int     `json:"stock_qty"` // aggregated over all warehouses
-	ReorderLevel int     `json:"reorder_level"`
-	Barcode      *string `json:"barcode"`
-	Unit         string  `json:"unit"`
-	Active       bool    `json:"active"`
+	ID                   string  `json:"id"`
+	SKU                  string  `json:"sku"`
+	Name                 string  `json:"name"`
+	CategoryID           *string `json:"category_id"`
+	CategoryName         string  `json:"category_name,omitempty"`
+	PriceCents           int64   `json:"price_cents"`
+	CostCents            int64   `json:"cost_cents"`
+	StockQty             int     `json:"stock_qty"` // aggregated over all warehouses
+	PendingInspectionQty int     `json:"pending_inspection_qty"`
+	ReorderLevel         int     `json:"reorder_level"`
+	Barcode              *string `json:"barcode"`
+	Unit                 string  `json:"unit"`
+	Active               bool    `json:"active"`
 }
 
 type StockLevel struct {
@@ -89,6 +90,8 @@ type CreateSaleRequest struct {
 	Items               []SaleItemInput `json:"items" binding:"required,min=1"`
 	Payments            []PaymentInput  `json:"payments" binding:"required,min=1"`
 	TerminalID          string          `json:"terminal_id"`
+	LocalTransactionID  string          `json:"local_transaction_id"`
+	DeviceID            string          `json:"device_id"`
 	DiscountCents       int64           `json:"discount_cents"`
 	TaxCents            int64           `json:"tax_cents"`
 	AmountTenderedCents *int64          `json:"amount_tendered_cents"`
@@ -108,6 +111,7 @@ type SaleItem struct {
 	SaleID         string `json:"sale_id"`
 	ProductID      string `json:"product_id"`
 	ProductName    string `json:"product_name"`
+	Unit           string `json:"unit"`
 	UnitPriceCents int64  `json:"unit_price_cents"`
 	Quantity       int    `json:"quantity"`
 	LineTotalCents int64  `json:"line_total_cents"`
@@ -124,6 +128,8 @@ type Payment struct {
 type Sale struct {
 	ID                  string     `json:"id"`
 	ReceiptNo           string     `json:"receipt_no"`
+	LocalTransactionID  string     `json:"local_transaction_id,omitempty"`
+	DeviceID            string     `json:"device_id,omitempty"`
 	StoreID             string     `json:"store_id"`
 	StoreName           string     `json:"store_name,omitempty"`
 	CashierID           string     `json:"cashier_id"`
@@ -200,6 +206,7 @@ type LPOItem struct {
 	LPOID            string `json:"lpo_id"`
 	ProductID        string `json:"product_id,omitempty"`
 	ProductName      string `json:"product_name,omitempty"`
+	Unit             string `json:"unit"`
 	QuantityOrdered  int    `json:"quantity_ordered"`
 	QuantityReceived int    `json:"quantity_received"`
 	UnitCost         int64  `json:"unit_cost"`

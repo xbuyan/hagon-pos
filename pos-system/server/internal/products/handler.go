@@ -44,7 +44,14 @@ func (h *ProductHandler) List(c *gin.Context) {
 			p.reorder_level,
 			p.barcode,
 			p.unit,
-			p.active
+			p.active,
+			(SELECT COALESCE(SUM(gri.received_qty - gri.damaged_qty - gri.rejected_qty + gri.free_qty - gri.quality_released_qty), 0)
+			 FROM goods_received_note_items gri
+			 WHERE gri.product_id = p.id
+			   AND gri.received_qty - gri.damaged_qty - gri.rejected_qty + gri.free_qty > gri.quality_released_qty)
+			+ (SELECT COALESCE(SUM(sri.quantity - sri.quality_released_qty), 0)
+			   FROM sale_return_items sri
+			   WHERE sri.product_id = p.id AND sri.quality_released_qty < sri.quantity) AS pending_inspection_qty
 		FROM products p
 		LEFT JOIN categories cat
 			ON p.category_id = cat.id
@@ -137,6 +144,7 @@ func (h *ProductHandler) List(c *gin.Context) {
 			&p.Barcode,
 			&p.Unit,
 			&p.Active,
+			&p.PendingInspectionQty,
 		); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{
 				"error": err.Error(),
@@ -212,6 +220,12 @@ func (h *ProductHandler) Create(c *gin.Context) {
 	if req.StockQty < 0 {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error": "stock_qty cannot be negative",
+		})
+		return
+	}
+	if req.StockQty > 0 {
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "new products cannot be created with stock; receive goods and complete quality inspection before stock release",
 		})
 		return
 	}
@@ -718,6 +732,28 @@ func (h *ProductHandler) AdjustStock(c *gin.Context) {
 	if warehouseID == "" {
 		c.JSON(http.StatusConflict, gin.H{"error": "assign this user to a store before adjusting stock"})
 		return
+	}
+	if req.ChangeQty > 0 {
+		var inspectionID string
+		err := tx.QueryRow(ctx, `
+			SELECT id FROM quality_inspections
+			WHERE product_id = ?1 AND status = 'passed'
+				AND quantity_inspected - quantity_released >= ?2
+			ORDER BY inspected_at ASC LIMIT 1`, id, req.ChangeQty).Scan(&inspectionID)
+		if errors.Is(err, sql.ErrNoRows) {
+			c.JSON(http.StatusConflict, gin.H{"error": "stock addition is blocked until a quality inspection passes for this product and quantity"})
+			return
+		}
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not verify quality inspection"})
+			return
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE quality_inspections SET quantity_released = quantity_released + ?1
+			WHERE id = ?2 AND quantity_inspected - quantity_released >= ?1`, req.ChangeQty, inspectionID); err != nil {
+			c.JSON(http.StatusConflict, gin.H{"error": "inspection quantity was already released"})
+			return
+		}
 	}
 
 	// ------------------------------------------------------------

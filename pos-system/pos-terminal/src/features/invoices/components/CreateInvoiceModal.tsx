@@ -111,7 +111,7 @@ export default function CreateInvoiceModal({ onClose, onCreated }: Props) {
         <div style={styles.modalHeader}>
           <div>
             <h2 style={styles.title}>Create Customer Invoice</h2>
-            <div style={styles.subtitle}>Select stocked items, customer details and payment method.</div>
+            <div style={styles.subtitle}>Available quantities are shown in each product’s selling unit.</div>
           </div>
           <button type="button" style={styles.closeButton} onClick={onClose} aria-label="Close invoice form"><X size={18} /></button>
         </div>
@@ -144,16 +144,19 @@ export default function CreateInvoiceModal({ onClose, onCreated }: Props) {
             {products.length === 0 ? <div style={styles.empty}>No active products are currently in stock.</div> : lines.map((line, index) => {
               const product = products.find((item) => item.id === line.product_id);
               return <div key={`${index}-${line.product_id}`} style={styles.line}>
+                <div style={styles.productSelection}>
                 <select style={{ ...styles.input, minWidth: 0 }} value={line.product_id} onChange={(event) => {
                   const selected = products.find((item) => item.id === event.target.value);
                   setLines((current) => current.map((entry, i) => i === index ? { ...entry, product_id: event.target.value, quantity: 1, unit_price_cents: selected?.price_cents ?? 0 } : entry));
                 }}>
-                  {products.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.stock_qty} available</option>)}
+                  {products.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.stock_qty} {item.unit || "pcs"} available</option>)}
                 </select>
-                <input aria-label="Quantity" style={styles.quantity} type="number" min="1" max={product?.stock_qty ?? 1} value={line.quantity} onChange={(event) => {
+                <span style={styles.availability}>Available to invoice: {product?.stock_qty ?? 0} {product?.unit || "pcs"}</span>
+                </div>
+                <label style={styles.quantityField}>Qty ({product?.unit || "pcs"})<input aria-label={`Quantity (${product?.unit || "pcs"})`} style={styles.quantity} type="number" min="1" step="1" max={product?.stock_qty ?? 1} value={line.quantity} onChange={(event) => {
                   const requested = Math.max(1, Number.parseInt(event.target.value, 10) || 1);
                   setLines((current) => current.map((entry, i) => i === index ? { ...entry, quantity: Math.min(requested, product?.stock_qty ?? 1) } : entry));
-                }} />
+                }} /></label>
                 <input aria-label="Charge price per unit" title={canOverridePrices ? "Customer price per unit" : "Only managers or administrators can override catalog prices"} style={{ ...styles.quantity, ...(canOverridePrices ? {} : styles.readOnlyPrice) }} type="number" min="0" step="0.01" value={(line.unit_price_cents / 100).toFixed(2)} readOnly={!canOverridePrices} onChange={(event) => {
                   const cents = Math.max(0, Math.round(Number(event.target.value || 0) * 100));
                   setLines((current) => current.map((entry, i) => i === index ? { ...entry, unit_price_cents: cents } : entry));
@@ -191,7 +194,10 @@ const styles: Record<string, React.CSSProperties> = {
   input: { width: "100%", boxSizing: "border-box", padding: "9px 10px", border: "1px solid #3f3f46", borderRadius: 5, background: "#09090b", color: "#f4f4f5", fontSize: 12 },
   linesHeader: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 9, color: "#f4f4f5", fontSize: 13 },
   addButton: { display: "inline-flex", alignItems: "center", gap: 5, padding: "6px 9px", border: "1px solid #3f3f46", borderRadius: 5, background: "#18181b", color: "#f4f4f5", fontSize: 11, fontWeight: 700, cursor: "pointer" },
-  line: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) 72px 100px 105px 32px", alignItems: "center", gap: 8, marginBottom: 8 },
+  line: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) 82px 100px 105px 32px", alignItems: "center", gap: 8, marginBottom: 8 },
+  productSelection: { display: "grid", gap: 3, minWidth: 0 },
+  availability: { color: "#a1a1aa", fontSize: 10 },
+  quantityField: { display: "grid", gap: 3, color: "#a1a1aa", fontSize: 9.5, fontWeight: 700 },
   quantity: { width: "100%", minWidth: 0, padding: "9px 7px", border: "1px solid #3f3f46", borderRadius: 5, background: "#09090b", color: "#f4f4f5", fontSize: 12 },
   readOnlyPrice: { color: "#a1a1aa", background: "#18181b" },
   lineTotal: { color: "#f4f4f5", fontSize: 12, textAlign: "right", fontVariantNumeric: "tabular-nums" },

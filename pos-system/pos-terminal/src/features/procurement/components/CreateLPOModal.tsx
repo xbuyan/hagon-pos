@@ -3,7 +3,7 @@ import { DataService, type CreateLPOInput } from "@/api/dataService";
 import { Product, Supplier } from "@/types";
 import { X } from "lucide-react";
 
-type LPOItemDraft = { product_id: string; product_name: string; quantity: number; cost: number };
+type LPOItemDraft = { product_id: string; product_name: string; unit: string; quantity: number; cost: number };
 
 interface Props {
   suppliers: Supplier[];
@@ -51,6 +51,7 @@ export default function CreateLPOModal({ suppliers, products, onClose, onCreated
         return {
           ...(item.product_id ? { product_id: item.product_id } : {}),
           product_name: item.product_id ? product?.name ?? item.product_name : item.product_name.trim(),
+          unit: product?.unit ?? item.unit,
           quantity_ordered: item.quantity,
           unit_cost: item.cost,
         };
@@ -102,14 +103,15 @@ export default function CreateLPOModal({ suppliers, products, onClose, onCreated
               <div style={styles.productFields}>
                 <select style={styles.input} value={item.product_id} onChange={(event) => {
                   const product = products.find((candidate) => candidate.id === event.target.value);
-                  updateItem(index, { product_id: event.target.value, product_name: product?.name ?? "", cost: product?.cost_cents ?? item.cost });
+                  updateItem(index, { product_id: event.target.value, product_name: product?.name ?? "", unit: product?.unit ?? item.unit, cost: product?.cost_cents ?? item.cost });
                 }}>
                   <option value="">Manual item (not in catalog)</option>
-                  {products.map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
+                  {products.map((product) => <option key={product.id} value={product.id}>{product.name} ({product.unit || "pcs"})</option>)}
                 </select>
                 {!item.product_id && <input style={styles.input} placeholder="Manual item description" value={item.product_name} onChange={(event) => updateItem(index, { product_name: event.target.value })} required />}
+                {!item.product_id && <select aria-label="Manual item unit" style={styles.input} value={item.unit} onChange={(event) => updateItem(index, { unit: event.target.value })}><option value="pcs">pcs</option><option value="kg">kg</option></select>}
               </div>
-              <input aria-label="Quantity" type="number" min="1" style={styles.input} value={item.quantity} onChange={(event) => updateItem(index, { quantity: Math.max(1, Number.parseInt(event.target.value, 10) || 1) })} />
+              <label style={styles.quantityField}>{item.unit || "pcs"}<input aria-label={`Quantity (${item.unit || "pcs"})`} type="number" min="1" step="1" style={styles.input} value={item.quantity} onChange={(event) => updateItem(index, { quantity: Math.max(1, Number.parseInt(event.target.value, 10) || 1) })} /></label>
               <input aria-label="Unit cost" type="number" min="0" step="0.01" style={styles.input} value={item.cost / 100} onChange={(event) => updateItem(index, { cost: Math.max(0, Math.round(Number(event.target.value || 0) * 100)) })} />
               <div style={styles.lineTotal}>{selectedProduct?.name ? `${selectedProduct.name}` : item.product_name}</div>
               <button type="button" style={styles.removeButton} onClick={() => setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))} aria-label="Remove item">×</button>
@@ -126,7 +128,7 @@ export default function CreateLPOModal({ suppliers, products, onClose, onCreated
 }
 
 function makeItem(product?: Product): LPOItemDraft {
-  return { product_id: product?.id ?? "", product_name: "", quantity: 10, cost: product?.cost_cents ?? 0 };
+  return { product_id: product?.id ?? "", product_name: "", unit: product?.unit || "pcs", quantity: 10, cost: product?.cost_cents ?? 0 };
 }
 
 const styles: Record<string, React.CSSProperties> = {
@@ -143,6 +145,7 @@ const styles: Record<string, React.CSSProperties> = {
   itemsList: { display: "grid", gap: 8, maxHeight: 260, overflowY: "auto" },
   itemRow: { display: "grid", gridTemplateColumns: "minmax(0, 2fr) 75px 90px minmax(70px, 1fr) 28px", alignItems: "start", gap: 7 },
   productFields: { display: "grid", gap: 5 },
+  quantityField: { display: "grid", gap: 4, color: "#a1a1aa", fontSize: 10, fontWeight: 700 },
   lineTotal: { paddingTop: 9, color: "#a1a1aa", fontSize: 10, overflowWrap: "anywhere" },
   removeButton: { height: 30, border: "1px solid #3f3f46", borderRadius: 5, background: "transparent", color: "#f87171", fontSize: 17, cursor: "pointer" },
   footer: { display: "flex", justifyContent: "flex-end", gap: 8, paddingTop: 12, borderTop: "1px solid #27272a" },

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Product, Sale, StockValuationRow } from "@/types";
+import { Product, ReorderSuggestionRow, Sale, StockMovementRow, StockValuationRow } from "@/types";
 import { DataService } from "@/api/dataService";
 import { formatMoney } from "@/hooks/money";
 import {
@@ -12,6 +12,8 @@ import {
 export default function Reports() {
   const [sales, setSales] = useState<Sale[]>([]);
   const [valuationRows, setValuationRows] = useState<StockValuationRow[]>([]);
+  const [stockMovements, setStockMovements] = useState<StockMovementRow[]>([]);
+  const [reorderSuggestions, setReorderSuggestions] = useState<ReorderSuggestionRow[]>([]);
   const [loading, setLoading] = useState(true);
 
   // Range
@@ -33,13 +35,17 @@ export default function Reports() {
       from = new Date(now.getTime() - 30 * 86400000).toISOString().slice(0, 10);
     }
 
-    const [sList, valList] = await Promise.all([
+    const [sList, valList, movements, reorderList] = await Promise.all([
       DataService.getSales(from),
       DataService.getStockValuation(),
+      DataService.getStockMovements(8),
+      DataService.getReorderSuggestions(),
     ]);
 
     setSales(sList);
     setValuationRows(valList);
+    setStockMovements(movements);
+    setReorderSuggestions(reorderList);
     setLoading(false);
   }
 
@@ -125,6 +131,82 @@ export default function Reports() {
               {r.label}
             </button>
           ))}
+        </div>
+      </div>
+
+      {/* Reorder Alerts and Stock Ledger */}
+      <div style={styles.twoCols}>
+        <div style={styles.panelCard}>
+          <div style={styles.panelHeader}>
+            <div style={{ fontWeight: 700, fontSize: 16, color: "#f8fafc" }}>
+              Restock Alerts
+            </div>
+            <div style={{ fontSize: 12, color: "#64748b" }}>Products below reorder level</div>
+          </div>
+
+          <div style={{ display: "grid", gap: 10 }}>
+            {reorderSuggestions.length === 0 ? (
+              <div style={{ color: "#94a3b8", padding: "12px 0" }}>No reorder alerts. Stock is healthy across the catalog.</div>
+            ) : (
+              reorderSuggestions.slice(0, 5).map((item) => (
+                <div key={item.product_id} style={{
+                  background: "rgba(15, 23, 42, 0.65)",
+                  border: "1px solid rgba(148, 163, 184, 0.2)",
+                  borderRadius: 12,
+                  padding: 12,
+                }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                    <div style={{ fontWeight: 700, color: "#f8fafc" }}>{item.product_name}</div>
+                    <div style={{ color: "#f59e0b", fontWeight: 700 }}>{item.suggested_order_qty} units</div>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8, color: "#cbd5e1", fontSize: 12 }}>
+                    <span>On hand: {item.stock_on_hand}</span>
+                    <span>Reorder: {item.reorder_level}</span>
+                    <span>Lead: {item.lead_time_days}d</span>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+
+        <div style={styles.panelCard}>
+          <div style={styles.panelHeader}>
+            <div style={{ fontWeight: 700, fontSize: 16, color: "#f8fafc" }}>
+              Recent Stock Ledger
+            </div>
+            <div style={{ fontSize: 12, color: "#64748b" }}>Latest inventory movements</div>
+          </div>
+
+          <table style={styles.table}>
+            <thead>
+              <tr style={styles.tableHeadRow}>
+                <th style={styles.th}>Product</th>
+                <th style={{ ...styles.th, textAlign: "center" }}>Movement</th>
+                <th style={{ ...styles.th, textAlign: "center" }}>Qty</th>
+                <th style={{ ...styles.th, textAlign: "right" }}>Time</th>
+              </tr>
+            </thead>
+            <tbody>
+              {stockMovements.map((movement) => (
+                <tr key={movement.id} style={styles.tableRow}>
+                  <td style={styles.td}>
+                    <div style={{ fontWeight: 600, color: "#f8fafc" }}>{movement.product_name}</div>
+                    <div style={{ color: "#94a3b8", fontSize: 11 }}>{movement.warehouse_name}</div>
+                  </td>
+                  <td style={{ ...styles.td, textAlign: "center", fontWeight: 700, color: "#93c5fd" }}>
+                    {movement.movement_type}
+                  </td>
+                  <td style={{ ...styles.td, textAlign: "center", fontWeight: 700, color: movement.change_qty >= 0 ? "#34d399" : "#fca5a5" }}>
+                    {movement.change_qty >= 0 ? "+" : ""}{movement.change_qty}
+                  </td>
+                  <td style={{ ...styles.td, textAlign: "right", color: "#cbd5e1" }}>
+                    {new Date(movement.created_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
 

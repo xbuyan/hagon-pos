@@ -128,7 +128,7 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
                   {(sale.items || []).map((it, idx) => (
                     <tr key={idx}>
                       <td style={{ textAlign: "left", maxWidth: 120 }}>{it.product_name}</td>
-                      <td style={{ textAlign: "center" }}>{it.quantity}</td>
+                      <td style={{ textAlign: "center" }}>{it.quantity} {it.unit || "pcs"}</td>
                       <td style={{ textAlign: "right" }}>{formatMoney(it.unit_price_cents)}</td>
                       <td style={{ textAlign: "right" }}>{formatMoney(it.line_total_cents)}</td>
                     </tr>
@@ -253,7 +253,7 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
                     <tr key={idx} style={{ borderBottom: "1px solid #e2e8f0" }}>
                       <td style={{ padding: "10px 12px", fontSize: 13, color: "#64748b" }}>{idx + 1}</td>
                       <td style={{ padding: "10px 12px", fontSize: 13, fontWeight: 600, color: "#0f172a" }}>{it.product_name}</td>
-                      <td style={{ padding: "10px 12px", fontSize: 13, textAlign: "center" }}>{it.quantity}</td>
+                      <td style={{ padding: "10px 12px", fontSize: 13, textAlign: "center" }}>{it.quantity} {it.unit || "pcs"}</td>
                       <td style={{ padding: "10px 12px", fontSize: 13, textAlign: "right" }}>{formatMoney(it.unit_price_cents)}</td>
                       <td style={{ padding: "10px 12px", fontSize: 13, textAlign: "right", fontWeight: 600 }}>{formatMoney(it.line_total_cents)}</td>
                     </tr>

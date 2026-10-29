@@ -9,8 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gin-gonic/gin"
+	"pos-server/internal/quality"
 	"pos-server/internal/testutil"
+
+	"github.com/gin-gonic/gin"
 )
 
 func newGRNTestHandler(t *testing.T) (*GRNHandler, string, string) {
@@ -62,7 +64,7 @@ func TestCreateGRNWithManualSupplierAndProductIsAtomicAndIdempotent(t *testing.T
 	if err := json.Unmarshal(first.Body.Bytes(), &created); err != nil {
 		t.Fatalf("decode created GRN: %v", err)
 	}
-	if created.Status != "SYNCED" || created.SupplierName != "Fresh Supplier" ||
+	if created.Status != "PENDING_INSPECTION" || created.SupplierName != "Fresh Supplier" ||
 		created.TotalValueCents != 2125 || len(created.Items) != 1 {
 		t.Fatalf("unexpected created GRN: %+v", created)
 	}
@@ -90,7 +92,7 @@ func TestCreateGRNWithManualSupplierAndProductIsAtomicAndIdempotent(t *testing.T
 
 	var stockLevel, stockSummary, movementCount int
 	ctx := context.Background()
-	if err := handler.DB.QueryRow(ctx, `SELECT quantity_on_hand FROM stock_levels WHERE product_id = ?1`, item.ProductID).Scan(&stockLevel); err != nil {
+	if err := handler.DB.QueryRow(ctx, `SELECT COALESCE((SELECT quantity_on_hand FROM stock_levels WHERE product_id = ?1), 0)`, item.ProductID).Scan(&stockLevel); err != nil {
 		t.Fatalf("read stock level: %v", err)
 	}
 	if err := handler.DB.QueryRow(ctx, `SELECT stock_qty FROM products WHERE id = ?1`, item.ProductID).Scan(&stockSummary); err != nil {
@@ -99,8 +101,30 @@ func TestCreateGRNWithManualSupplierAndProductIsAtomicAndIdempotent(t *testing.T
 	if err := handler.DB.QueryRow(ctx, `SELECT COUNT(*) FROM stock_movements WHERE reference_id = ?1`, created.ID).Scan(&movementCount); err != nil {
 		t.Fatalf("count stock movements: %v", err)
 	}
+	if stockLevel != 0 || stockSummary != 0 || movementCount != 0 {
+		t.Fatalf("pending GRN changed saleable inventory: store=%d summary=%d movements=%d; want 0, 0, 0", stockLevel, stockSummary, movementCount)
+	}
+	inspectionRecorder := httptest.NewRecorder()
+	inspectionContext, _ := gin.CreateTestContext(inspectionRecorder)
+	inspectionContext.Request = httptest.NewRequest(http.MethodPost, "/api/quality", strings.NewReader(
+		`{"reference":"`+created.GRNNumber+`","item_name":"Manual Product","product_id":"`+item.ProductID+`","quantity_inspected":8,"status":"passed"}`,
+	))
+	inspectionContext.Set("user_id", userID)
+	(&quality.Handler{DB: handler.DB}).Create(inspectionContext)
+	if inspectionRecorder.Code != http.StatusCreated {
+		t.Fatalf("passed GRN inspection status=%d body=%s", inspectionRecorder.Code, inspectionRecorder.Body.String())
+	}
+	if err := handler.DB.QueryRow(ctx, `SELECT quantity_on_hand FROM stock_levels WHERE product_id = ?1`, item.ProductID).Scan(&stockLevel); err != nil {
+		t.Fatalf("read released stock level: %v", err)
+	}
+	if err := handler.DB.QueryRow(ctx, `SELECT stock_qty FROM products WHERE id = ?1`, item.ProductID).Scan(&stockSummary); err != nil {
+		t.Fatalf("read released product stock summary: %v", err)
+	}
+	if err := handler.DB.QueryRow(ctx, `SELECT COUNT(*) FROM stock_movements WHERE reference_id = ?1`, created.ID).Scan(&movementCount); err != nil {
+		t.Fatalf("count released stock movements: %v", err)
+	}
 	if stockLevel != 8 || stockSummary != 8 || movementCount != 1 {
-		t.Fatalf("inventory side effects: store=%d summary=%d movements=%d; want 8, 8, 1", stockLevel, stockSummary, movementCount)
+		t.Fatalf("inspection release side effects: store=%d summary=%d movements=%d; want 8, 8, 1", stockLevel, stockSummary, movementCount)
 	}
 
 	retry := invokeGRNCreate(handler, userID, payload)
@@ -148,11 +172,90 @@ func TestCreateGRNExistingSupplierAndProduct(t *testing.T) {
 		t.Fatalf("create status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 	var stock int
-	if err := handler.DB.QueryRow(ctx, `SELECT quantity_on_hand FROM stock_levels WHERE product_id = ?1`, productID).Scan(&stock); err != nil {
+	if err := handler.DB.QueryRow(ctx, `SELECT COALESCE((SELECT quantity_on_hand FROM stock_levels WHERE product_id = ?1), 0)`, productID).Scan(&stock); err != nil {
 		t.Fatalf("read stock: %v", err)
 	}
-	if stock != 3 {
-		t.Fatalf("stock=%d, want 3", stock)
+	if stock != 0 {
+		t.Fatalf("uninspected GRN stock=%d, want 0", stock)
+	}
+}
+
+func TestCreateGRNLinkedLPOUpdatesReceiptWithoutReleasingStock(t *testing.T) {
+	handler, _, userID := newGRNTestHandler(t)
+	ctx := context.Background()
+	var supplierID, productID, lpoID, lpoItemID string
+	if err := handler.DB.QueryRow(ctx, `INSERT INTO suppliers (name) VALUES ('Linked PO Supplier') RETURNING id`).Scan(&supplierID); err != nil {
+		t.Fatalf("create supplier: %v", err)
+	}
+	if err := handler.DB.QueryRow(ctx, `
+		INSERT INTO products (sku, name, unit, price_cents, cost_cents)
+		VALUES ('LINK-001', 'Linked PO Product', 'each', 800, 400) RETURNING id`).Scan(&productID); err != nil {
+		t.Fatalf("create product: %v", err)
+	}
+	if err := handler.DB.QueryRow(ctx, `
+		INSERT INTO local_purchase_orders (supplier_id, status, expected_date, total_amount, created_by, lpo_number)
+		VALUES (?1, 'sent', '2026-10-29', 2400, ?2, 'LPO-2026-LINK-001') RETURNING id`, supplierID, userID).Scan(&lpoID); err != nil {
+		t.Fatalf("create LPO: %v", err)
+	}
+	if err := handler.DB.QueryRow(ctx, `
+		INSERT INTO lpo_items (lpo_id, product_id, item_name, quantity_ordered, unit_cost, line_total)
+		VALUES (?1, ?2, 'Linked PO Product', 6, 400, 2400) RETURNING id`, lpoID, productID).Scan(&lpoItemID); err != nil {
+		t.Fatalf("create LPO item: %v", err)
+	}
+
+	payload, err := json.Marshal(map[string]any{
+		"idempotency_key":    "linked-po-grn-key",
+		"device_id":          "device-test",
+		"lpo_id":             lpoID,
+		"supplier_id":        supplierID,
+		"po_number":          "LPO-2026-LINK-001",
+		"warehouse_location": "Main Warehouse",
+		"items": []any{map[string]any{
+			"product_id": productID, "expected_qty": 6, "received_qty": 3,
+			"unit_cost_cents": 400,
+		}},
+	})
+	if err != nil {
+		t.Fatalf("encode GRN: %v", err)
+	}
+	recorder := invokeGRNCreate(handler, userID, payload)
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("create linked GRN status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	var created grnResponse
+	if err := json.Unmarshal(recorder.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode linked GRN: %v", err)
+	}
+	var lpoStatus string
+	var receivedQty, stockQty int
+	if err := handler.DB.QueryRow(ctx, `SELECT status FROM local_purchase_orders WHERE id = ?1`, lpoID).Scan(&lpoStatus); err != nil {
+		t.Fatalf("read LPO status: %v", err)
+	}
+	if err := handler.DB.QueryRow(ctx, `SELECT quantity_received FROM lpo_items WHERE id = ?1`, lpoItemID).Scan(&receivedQty); err != nil {
+		t.Fatalf("read LPO receipt quantity: %v", err)
+	}
+	if err := handler.DB.QueryRow(ctx, `SELECT COALESCE((SELECT quantity_on_hand FROM stock_levels WHERE product_id = ?1), 0)`, productID).Scan(&stockQty); err != nil {
+		t.Fatalf("read stock before inspection: %v", err)
+	}
+	if lpoStatus != "partially_received" || receivedQty != 3 || stockQty != 0 {
+		t.Fatalf("unexpected pending receipt state: status=%s received=%d stock=%d", lpoStatus, receivedQty, stockQty)
+	}
+
+	inspectionRecorder := httptest.NewRecorder()
+	inspectionContext, _ := gin.CreateTestContext(inspectionRecorder)
+	inspectionContext.Request = httptest.NewRequest(http.MethodPost, "/api/quality", strings.NewReader(
+		`{"reference":"`+created.GRNNumber+`","item_name":"Linked PO Product","product_id":"`+productID+`","quantity_inspected":3,"status":"passed"}`,
+	))
+	inspectionContext.Set("user_id", userID)
+	(&quality.Handler{DB: handler.DB}).Create(inspectionContext)
+	if inspectionRecorder.Code != http.StatusCreated {
+		t.Fatalf("quality inspection status=%d body=%s", inspectionRecorder.Code, inspectionRecorder.Body.String())
+	}
+	if err := handler.DB.QueryRow(ctx, `SELECT quantity_on_hand FROM stock_levels WHERE product_id = ?1`, productID).Scan(&stockQty); err != nil {
+		t.Fatalf("read stock after inspection: %v", err)
+	}
+	if stockQty != 3 {
+		t.Fatalf("released stock=%d, want 3", stockQty)
 	}
 }
 

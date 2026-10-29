@@ -113,6 +113,30 @@ func TestAdjustStockCannotTargetAnotherUsersStore(t *testing.T) {
 	context.Params = gin.Params{{Key: "id", Value: productID}}
 	context.Set("user_id", userID)
 	handler.AdjustStock(context)
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("uninspected stock adjustment status=%d body=%s, want 409", recorder.Code, recorder.Body.String())
+	}
+	if err := database.QueryRow(ctx, `SELECT COUNT(*) FROM stock_levels WHERE product_id = ?1`, productID).Scan(&stockRows); err != nil {
+		t.Fatalf("count stock rows after blocked adjustment: %v", err)
+	}
+	if stockRows != 0 {
+		t.Fatalf("uninspected adjustment created %d stock rows", stockRows)
+	}
+	if _, err := database.Exec(ctx, `
+		INSERT INTO quality_inspections (reference, item_name, product_id, quantity_inspected, inspector, status)
+		VALUES ('STOCK-ADJUST-001', 'Scoped Product', ?1, 5, 'Test Inspector', 'passed')`, productID); err != nil {
+		t.Fatalf("create passed stock inspection: %v", err)
+	}
+
+	recorder = httptest.NewRecorder()
+	context, _ = gin.CreateTestContext(recorder)
+	context.Request = httptest.NewRequest(http.MethodPatch, "/api/products/"+productID+"/stock", bytes.NewReader(
+		[]byte(`{"change_qty":5,"reason":"restock"}`),
+	))
+	context.Request.Header.Set("Content-Type", "application/json")
+	context.Params = gin.Params{{Key: "id", Value: productID}}
+	context.Set("user_id", userID)
+	handler.AdjustStock(context)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("assigned-store adjustment status=%d body=%s", recorder.Code, recorder.Body.String())
 	}

@@ -38,6 +38,7 @@ export interface ERPModule {
   endpoint: string;
   icon: LucideIcon;
   roles: Role[];
+  createRoles?: Role[];
   fields: ERPField[];
   columns: string[];
 }
@@ -66,8 +67,10 @@ export const erpModules: ERPModule[] = [
     fields: [
       { name: "name", label: "Asset name", required: true }, { name: "category", label: "Category", defaultValue: "Equipment" },
       { name: "location", label: "Location" }, { name: "status", label: "Status", type: "select", defaultValue: "active", options: ["active", "maintenance", "retired"].map((value) => ({ value, label: value })) },
+      { name: "condition", label: "Asset condition", type: "select", defaultValue: "good", options: ["new", "good", "fair", "poor", "damaged"].map((value) => ({ value, label: value })) },
+      { name: "remarks", label: "Condition remarks", type: "textarea" },
       { name: "value_cents", label: "Value (cents)", type: "number" }, { name: "assigned_to", label: "Assigned to" },
-    ], columns: ["name", "category", "location", "status", "value_cents", "assigned_to"],
+    ], columns: ["name", "category", "location", "status", "condition", "remarks", "value_cents", "assigned_to"],
   },
   {
     key: "attendance", label: "Attendance", description: "Review employee attendance and daily work status.", endpoint: "/attendance", icon: CalendarCheck, roles: managers,
@@ -177,7 +180,7 @@ export const erpModules: ERPModule[] = [
     ], columns: ["name", "owner", "status", "budget_cents", "start_date", "due_date"],
   },
   {
-    key: "quality", label: "Quality Inspections", description: "Inspect LPO deliveries and record the quantity approved for stock release.", endpoint: "/quality", icon: ClipboardCheck, roles: ["admin", "quality_control_officer"],
+    key: "quality", label: "Quality Inspections", description: "Review pending receipts and record quality decisions before stock release.", endpoint: "/quality", icon: ClipboardCheck, roles: ["admin", "manager", "storekeeper", "accountant", "procurement", "quality_control_officer"], createRoles: ["admin", "quality_control_officer"],
     fields: [
       { name: "reference", label: "LPO number", required: true }, { name: "item_name", label: "Item / product", required: true }, { name: "product_id", label: "Product ID", required: true },
       { name: "quantity_inspected", label: "Quantity inspected", type: "number", required: true },

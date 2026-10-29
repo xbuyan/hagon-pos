@@ -30,11 +30,11 @@ export default function GRNItemsEditor({ items, products, onAddItem, onUpdateIte
         <table style={grnTableStyles.subTable}>
           <thead><tr style={grnTableStyles.subTableHead}>
             <th>Product Item</th>
-            <th style={styles.center}>Expected</th>
-            <th style={styles.center}>Received</th>
-            <th style={styles.center}>Damaged</th>
-            <th style={styles.center}>Rejected</th>
-            <th style={styles.center}>Free</th>
+            <th style={styles.center}>Expected qty</th>
+            <th style={styles.center}>Received qty</th>
+            <th style={styles.center}>Damaged qty</th>
+            <th style={styles.center}>Rejected qty</th>
+            <th style={styles.center}>Free qty</th>
             <th style={styles.right}>Unit Cost (KES)</th>
             <th style={styles.right}>Total</th>
             <th />
@@ -46,13 +46,14 @@ export default function GRNItemsEditor({ items, products, onAddItem, onUpdateIte
                 value={item.product_mode === "manual" ? "__manual__" : item.product_id}
                 onChange={(event) => {
                   if (event.target.value === "__manual__") {
-                    onUpdateItem(index, { product_id: "", product_name: "", product_mode: "manual", manual_sku: "", manual_unit: "each", manual_price_cents: 0, manual_reorder_level: 0 });
+                    onUpdateItem(index, { product_id: "", product_name: "", unit: "pcs", product_mode: "manual", manual_sku: "", manual_unit: "pcs", manual_price_cents: 0, manual_reorder_level: 0 });
                     return;
                   }
                   const product = products.find((candidate) => candidate.id === event.target.value);
                   onUpdateItem(index, {
                     product_id: event.target.value,
                     product_name: product?.name ?? "Product",
+                    unit: product?.unit ?? "pcs",
                     unit_cost_cents: product?.cost_cents ?? item.unit_cost_cents,
                     product_mode: "catalog",
                     manual_sku: product?.sku ?? "",
@@ -65,16 +66,17 @@ export default function GRNItemsEditor({ items, products, onAddItem, onUpdateIte
                 <option value="__manual__">Enter product manually...</option>
                 {products.map((product) => <option key={product.id} value={product.id}>{product.name} ({product.sku})</option>)}
               </select>
+              {item.product_mode === "catalog" && <div style={styles.description}>Unit: {products.find((product) => product.id === item.product_id)?.unit || "pcs"}</div>}
               {item.product_mode === "manual" && <div style={styles.manualFields}>
                 <input style={styles.smallInput} placeholder="Product name *" value={item.product_name} onChange={(event) => onUpdateItem(index, { product_name: event.target.value })} required />
                 <input style={styles.smallInput} placeholder="Unique SKU *" value={item.manual_sku} onChange={(event) => onUpdateItem(index, { manual_sku: event.target.value })} required />
-                <input style={styles.smallInput} placeholder="Unit (e.g. bottle)" value={item.manual_unit} onChange={(event) => onUpdateItem(index, { manual_unit: event.target.value })} required />
+                <select style={styles.smallInput} aria-label="Manual product unit" value={item.manual_unit} onChange={(event) => onUpdateItem(index, { manual_unit: event.target.value, unit: event.target.value })} required><option value="pcs">pcs</option><option value="kg">kg</option></select>
                 <input type="number" min="0" step="0.01" style={styles.smallInput} placeholder="Selling price (KES)" value={item.manual_price_cents / 100} onChange={(event) => onUpdateItem(index, { manual_price_cents: Math.round(Number(event.target.value || 0) * 100) })} />
                 <input type="number" min="0" style={styles.smallInput} placeholder="Reorder level" value={item.manual_reorder_level} onChange={(event) => onUpdateItem(index, { manual_reorder_level: Number(event.target.value) || 0 })} />
               </div>}
             </td>
-            <td style={styles.center}><input aria-label="Expected quantity" type="number" min="0" style={styles.numberInput} value={item.expected_qty} onChange={(event) => onUpdateItem(index, { expected_qty: Number.parseInt(event.target.value, 10) || 0 })} /></td>
-            <td style={styles.center}><input aria-label="Received quantity" type="number" min={item.damaged_qty + item.rejected_qty} style={{ ...styles.numberInput, color: "#10b981", fontWeight: 700 }} value={item.received_qty} onChange={(event) => onUpdateItem(index, { received_qty: Math.max(item.damaged_qty + item.rejected_qty, Number.parseInt(event.target.value, 10) || 0) })} /></td>
+            <td style={styles.center}><input aria-label={`Expected quantity (${item.product_mode === "manual" ? item.manual_unit : products.find((product) => product.id === item.product_id)?.unit || "pcs"})`} type="number" min="0" step="1" style={styles.numberInput} value={item.expected_qty} onChange={(event) => onUpdateItem(index, { expected_qty: Number.parseInt(event.target.value, 10) || 0 })} /></td>
+            <td style={styles.center}><input aria-label={`Received quantity (${item.product_mode === "manual" ? item.manual_unit : products.find((product) => product.id === item.product_id)?.unit || "pcs"})`} type="number" min={item.damaged_qty + item.rejected_qty} step="1" style={{ ...styles.numberInput, color: "#10b981", fontWeight: 700 }} value={item.received_qty} onChange={(event) => onUpdateItem(index, { received_qty: Math.max(item.damaged_qty + item.rejected_qty, Number.parseInt(event.target.value, 10) || 0) })} /></td>
             <td style={styles.center}><input aria-label="Damaged quantity" type="number" min="0" max={Math.max(0, item.received_qty - item.rejected_qty)} style={{ ...styles.numberInput, color: item.damaged_qty > 0 ? "#ef4444" : "#a1a1aa" }} value={item.damaged_qty} onChange={(event) => onUpdateItem(index, { damaged_qty: Math.min(Math.max(0, item.received_qty - item.rejected_qty), Number.parseInt(event.target.value, 10) || 0) })} /></td>
             <td style={styles.center}><input aria-label="Rejected quantity" type="number" min="0" max={Math.max(0, item.received_qty - item.damaged_qty)} style={styles.numberInput} value={item.rejected_qty} onChange={(event) => onUpdateItem(index, { rejected_qty: Math.min(Math.max(0, item.received_qty - item.damaged_qty), Number.parseInt(event.target.value, 10) || 0) })} /></td>
             <td style={styles.center}><input aria-label="Free quantity" type="number" min="0" style={styles.numberInput} value={item.free_qty} onChange={(event) => onUpdateItem(index, { free_qty: Number.parseInt(event.target.value, 10) || 0 })} /></td>

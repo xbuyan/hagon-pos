@@ -28,7 +28,9 @@ export interface Notification {
 }
 
 export async function listNotifications(limit = 30): Promise<Notification[]> {
-  const response = await api.get<Notification[]>("/notifications", { params: { limit } });
+  const response = await api.get<Notification[]>("/notifications", {
+    params: { limit, unread_only: "true" },
+  });
   return response.data;
 }
 

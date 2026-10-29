@@ -11,9 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"pos-server/internal/notifications"
-	"pos-server/internal/platform/database"
+	db "pos-server/internal/platform/database"
+
+	"github.com/gin-gonic/gin"
 )
 
 type GRNHandler struct {
@@ -51,6 +52,7 @@ type grnItemInput struct {
 type createGRNRequest struct {
 	IdempotencyKey string            `json:"idempotency_key" binding:"required"`
 	DeviceID       string            `json:"device_id" binding:"required"`
+	LPOID          string            `json:"lpo_id"`
 	SupplierID     string            `json:"supplier_id"`
 	Supplier       *grnSupplierInput `json:"supplier"`
 	PONumber       string            `json:"po_number"`
@@ -87,18 +89,20 @@ type grnResponse struct {
 }
 
 type grnItemResponse struct {
-	ID             string `json:"id"`
-	ProductID      string `json:"product_id"`
-	ProductName    string `json:"product_name"`
-	ExpectedQty    int    `json:"expected_qty"`
-	ReceivedQty    int    `json:"received_qty"`
-	DamagedQty     int    `json:"damaged_qty"`
-	RejectedQty    int    `json:"rejected_qty"`
-	FreeQty        int    `json:"free_qty"`
-	UnitCostCents  int64  `json:"unit_cost_cents"`
-	BatchNumber    string `json:"batch_number"`
-	ExpiryDate     string `json:"expiry_date"`
-	LineTotalCents int64  `json:"line_total_cents"`
+	ID                 string `json:"id"`
+	ProductID          string `json:"product_id"`
+	ProductName        string `json:"product_name"`
+	Unit               string `json:"unit"`
+	ExpectedQty        int    `json:"expected_qty"`
+	ReceivedQty        int    `json:"received_qty"`
+	DamagedQty         int    `json:"damaged_qty"`
+	RejectedQty        int    `json:"rejected_qty"`
+	FreeQty            int    `json:"free_qty"`
+	QualityReleasedQty int    `json:"quality_released_qty"`
+	UnitCostCents      int64  `json:"unit_cost_cents"`
+	BatchNumber        string `json:"batch_number"`
+	ExpiryDate         string `json:"expiry_date"`
+	LineTotalCents     int64  `json:"line_total_cents"`
 }
 
 func (h *GRNHandler) List(c *gin.Context) {
@@ -159,6 +163,7 @@ func (h *GRNHandler) List(c *gin.Context) {
 			return
 		}
 		grns[i].Items = items
+		grns[i].Status = grnQualityStatus(items)
 	}
 	c.JSON(http.StatusOK, grns)
 }
@@ -267,26 +272,86 @@ func (h *GRNHandler) Create(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	type lpoReceiptLine struct {
+		id               string
+		productID        string
+		itemName         string
+		quantityOrdered  int
+		quantityReceived int
+		originalReceived int
+	}
+	var lpoID string
+	var lpoLines []lpoReceiptLine
+	if lpoIDValue := strings.TrimSpace(req.LPOID); lpoIDValue != "" {
+		var lpoSupplierID, lpoStatus, lpoNumber string
+		if err := tx.QueryRow(ctx, `
+			SELECT id, lpo_number, supplier_id, status FROM local_purchase_orders WHERE id = ?1`, lpoIDValue).
+			Scan(&lpoID, &lpoNumber, &lpoSupplierID, &lpoStatus); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "selected purchase order was not found"})
+				return
+			}
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not load purchase order"})
+			return
+		}
+		if strings.TrimSpace(req.PONumber) != "" && strings.TrimSpace(req.PONumber) != lpoNumber {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "PO number does not match the selected purchase order"})
+			return
+		}
+		req.PONumber = lpoNumber
+		if lpoSupplierID != supplierID {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "GRN supplier must match the selected purchase order supplier"})
+			return
+		}
+		if lpoStatus != "sent" && lpoStatus != "partially_received" {
+			c.JSON(http.StatusConflict, gin.H{"error": "goods can only be received against a sent or partially received purchase order"})
+			return
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT id, COALESCE(product_id, ''), item_name, quantity_ordered, quantity_received
+			FROM lpo_items WHERE lpo_id = ?1 ORDER BY rowid`, lpoID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not load purchase order lines"})
+			return
+		}
+		for rows.Next() {
+			var line lpoReceiptLine
+			if err := rows.Scan(&line.id, &line.productID, &line.itemName, &line.quantityOrdered, &line.quantityReceived); err != nil {
+				rows.Close()
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "could not read purchase order lines"})
+				return
+			}
+			line.originalReceived = line.quantityReceived
+			lpoLines = append(lpoLines, line)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not read purchase order lines"})
+			return
+		}
+		rows.Close()
+	}
 
 	type resolvedItem struct {
 		input grnItemInput
 		id    string
 		name  string
 		sku   string
+		unit  string
 	}
 	resolved := make([]resolvedItem, 0, len(req.Items))
 	var itemsTotal int64
 	for i, item := range req.Items {
-		var productID, productName, sku string
+		var productID, productName, sku, unit string
 		if item.Product != nil {
 			err = tx.QueryRow(ctx, `
 				INSERT INTO products (sku, name, unit, price_cents, cost_cents, reorder_level, stock_qty)
-				VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0) RETURNING id, name, sku`,
+				VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0) RETURNING id, name, sku, unit`,
 				item.Product.SKU, item.Product.Name, item.Product.Unit, item.Product.PriceCents,
-				item.UnitCost, item.Product.ReorderLevel).Scan(&productID, &productName, &sku)
+				item.UnitCost, item.Product.ReorderLevel).Scan(&productID, &productName, &sku, &unit)
 		} else {
-			err = tx.QueryRow(ctx, `SELECT id, name, sku FROM products WHERE id = ?1 AND active = 1`, item.ProductID).
-				Scan(&productID, &productName, &sku)
+			err = tx.QueryRow(ctx, `SELECT id, name, sku, unit FROM products WHERE id = ?1 AND active = 1`, item.ProductID).
+				Scan(&productID, &productName, &sku, &unit)
 		}
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("item %d references an invalid product or duplicate SKU", i+1)})
@@ -298,7 +363,39 @@ func (h *GRNHandler) Create(c *gin.Context) {
 			return
 		}
 		itemsTotal += lineTotal
-		resolved = append(resolved, resolvedItem{input: item, id: productID, name: productName, sku: sku})
+		resolved = append(resolved, resolvedItem{input: item, id: productID, name: productName, sku: sku, unit: unit})
+	}
+	if lpoID != "" {
+		for _, item := range resolved {
+			remainingToMatch := item.input.ReceivedQty
+			matched := false
+			for i := range lpoLines {
+				line := &lpoLines[i]
+				matchesProduct := line.productID != "" && line.productID == item.id
+				matchesManualItem := line.productID == "" && strings.EqualFold(strings.TrimSpace(line.itemName), strings.TrimSpace(item.name))
+				if !matchesProduct && !matchesManualItem {
+					continue
+				}
+				matched = true
+				if remainingToMatch == 0 {
+					break
+				}
+				outstanding := line.quantityOrdered - line.quantityReceived
+				if outstanding <= 0 {
+					continue
+				}
+				receiving := remainingToMatch
+				if receiving > outstanding {
+					receiving = outstanding
+				}
+				line.quantityReceived += receiving
+				remainingToMatch -= receiving
+			}
+			if !matched || remainingToMatch > 0 {
+				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("%s is not an outstanding item or exceeds the remaining purchase order quantity", item.name)})
+				return
+			}
+		}
 	}
 	if itemsTotal > int64(^uint64(0)>>1)-req.FreightCents {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "GRN total exceeds supported amount"})
@@ -333,41 +430,42 @@ func (h *GRNHandler) Create(c *gin.Context) {
 
 	for _, item := range resolved {
 		input := item.input
-		acceptedQty := input.ReceivedQty - input.DamagedQty - input.RejectedQty + input.FreeQty
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO goods_received_note_items (
-				grn_id, product_id, product_name, product_sku, expected_qty, received_qty,
+				grn_id, product_id, product_name, product_sku, unit, expected_qty, received_qty,
 				damaged_qty, rejected_qty, free_qty, unit_cost_cents, line_total_cents,
 				batch_number, expiry_date
-			) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, NULLIF(?12, ''), NULLIF(?13, ''))`,
-			grnID, item.id, item.name, item.sku, input.ExpectedQty, input.ReceivedQty,
+			) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, NULLIF(?13, ''), NULLIF(?14, ''))`,
+			grnID, item.id, item.name, item.sku, item.unit, input.ExpectedQty, input.ReceivedQty,
 			input.DamagedQty, input.RejectedQty, input.FreeQty, input.UnitCost,
 			int64(input.ReceivedQty)*input.UnitCost, strings.TrimSpace(input.BatchNumber),
 			strings.TrimSpace(input.ExpiryDate)); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to save GRN item"})
 			return
 		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO stock_levels (product_id, warehouse_id, quantity_on_hand)
-			VALUES (?1, ?2, ?3)
-			ON CONFLICT(product_id, warehouse_id) DO UPDATE
-			SET quantity_on_hand = stock_levels.quantity_on_hand + excluded.quantity_on_hand`,
-			item.id, storeID, acceptedQty); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update store inventory"})
+	}
+	if lpoID != "" {
+		for _, line := range lpoLines {
+			if line.quantityReceived == line.originalReceived {
+				continue
+			}
+			if _, err := tx.Exec(ctx, `UPDATE lpo_items SET quantity_received = ?1 WHERE id = ?2`, line.quantityReceived, line.id); err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update purchase order receipt quantities"})
+				return
+			}
+		}
+		var unreceived int
+		if err := tx.QueryRow(ctx, `
+			SELECT COUNT(*) FROM lpo_items WHERE lpo_id = ?1 AND quantity_received < quantity_ordered`, lpoID).Scan(&unreceived); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update purchase order status"})
 			return
 		}
-		if _, err := tx.Exec(ctx, `UPDATE products SET stock_qty = stock_qty + ?1, cost_cents = ?2 WHERE id = ?3`,
-			acceptedQty, input.UnitCost, item.id); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update product inventory"})
-			return
+		lpoStatus := "received"
+		if unreceived > 0 {
+			lpoStatus = "partially_received"
 		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO stock_movements (
-				product_id, warehouse_id, movement_type, change_qty, reason,
-				reference_type, reference_id, created_by
-			) VALUES (?1, ?2, 'purchase', ?3, 'Goods received', 'grn', ?4, ?5)`,
-			item.id, storeID, acceptedQty, grnID, userID); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to record stock movement"})
+		if _, err := tx.Exec(ctx, `UPDATE local_purchase_orders SET status = ?1 WHERE id = ?2`, lpoStatus, lpoID); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update purchase order status"})
 			return
 		}
 	}
@@ -391,9 +489,9 @@ func (h *GRNHandler) Create(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to commit GRN"})
 		return
 	}
-	if err := notifications.NotifyRoles(ctx, h.DB, []string{"admin", "manager", "storekeeper", "procurement"},
-		notifications.Supplier, "Goods received",
-		fmt.Sprintf("Goods were received from %s under GRN %s.", supplierName, grnNumber), "/grn"); err != nil {
+	if err := notifications.NotifyRoles(ctx, h.DB, []string{"admin", "manager", "storekeeper", "procurement", "quality_control_officer"},
+		notifications.Supplier, "Goods received - pending inspection",
+		fmt.Sprintf("Goods from %s under GRN %s are held from stock until quality inspection passes.", supplierName, grnNumber), "/erp/quality"); err != nil {
 		log.Printf("notify receipt of GRN %s: %v", grnNumber, err)
 	}
 	for _, item := range req.Items {
@@ -480,6 +578,9 @@ func (h *GRNHandler) loadGRN(ctx context.Context, id, storeID string) (grnRespon
 		return grnResponse{}, err
 	}
 	grn.Items, err = h.loadGRNItems(ctx, grn.ID)
+	if err == nil {
+		grn.Status = grnQualityStatus(grn.Items)
+	}
 	return grn, err
 }
 
@@ -509,8 +610,8 @@ func scanGRNHeader(row grnScanner) (grnResponse, error) {
 
 func (h *GRNHandler) loadGRNItems(ctx context.Context, grnID string) ([]grnItemResponse, error) {
 	rows, err := h.DB.Query(ctx, `
-		SELECT id, product_id, product_name, expected_qty, received_qty, damaged_qty,
-		       rejected_qty, free_qty, unit_cost_cents, COALESCE(batch_number, ''),
+		SELECT id, product_id, product_name, unit, expected_qty, received_qty, damaged_qty,
+		       rejected_qty, free_qty, quality_released_qty, unit_cost_cents, COALESCE(batch_number, ''),
 		       COALESCE(expiry_date, ''), line_total_cents
 		FROM goods_received_note_items WHERE grn_id = ?1 ORDER BY rowid`, grnID)
 	if err != nil {
@@ -521,8 +622,8 @@ func (h *GRNHandler) loadGRNItems(ctx context.Context, grnID string) ([]grnItemR
 	for rows.Next() {
 		var item grnItemResponse
 		if err := rows.Scan(
-			&item.ID, &item.ProductID, &item.ProductName, &item.ExpectedQty, &item.ReceivedQty,
-			&item.DamagedQty, &item.RejectedQty, &item.FreeQty, &item.UnitCostCents,
+			&item.ID, &item.ProductID, &item.ProductName, &item.Unit, &item.ExpectedQty, &item.ReceivedQty,
+			&item.DamagedQty, &item.RejectedQty, &item.FreeQty, &item.QualityReleasedQty, &item.UnitCostCents,
 			&item.BatchNumber, &item.ExpiryDate, &item.LineTotalCents,
 		); err != nil {
 			return nil, err
@@ -530,4 +631,14 @@ func (h *GRNHandler) loadGRNItems(ctx context.Context, grnID string) ([]grnItemR
 		items = append(items, item)
 	}
 	return items, rows.Err()
+}
+
+func grnQualityStatus(items []grnItemResponse) string {
+	for _, item := range items {
+		accepted := item.ReceivedQty - item.DamagedQty - item.RejectedQty + item.FreeQty
+		if item.QualityReleasedQty < accepted {
+			return "PENDING_INSPECTION"
+		}
+	}
+	return "SYNCED"
 }

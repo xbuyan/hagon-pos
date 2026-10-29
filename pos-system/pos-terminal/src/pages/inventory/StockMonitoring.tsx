@@ -80,7 +80,7 @@ export default function StockMonitoring() {
   );
   const outOfStockItems = activeProducts.filter((p) => p.stock_qty <= 0);
   const pendingInspectionItems = activeProducts.filter(
-    (p) => p.quality_status && p.quality_status !== "passed"
+    (p) => (p.pending_inspection_qty ?? 0) > 0 || (p.quality_status && p.quality_status !== "passed")
   );
 
   // Handlers
@@ -156,7 +156,7 @@ export default function StockMonitoring() {
     } else if (stockStatusFilter === "out") {
       matchStatus = p.active && p.stock_qty <= 0;
     } else if (stockStatusFilter === "inspection") {
-      matchStatus = !!p.quality_status && p.quality_status !== "passed";
+      matchStatus = (p.pending_inspection_qty ?? 0) > 0 || (!!p.quality_status && p.quality_status !== "passed");
     } else if (stockStatusFilter === "inactive") {
       matchStatus = !p.active;
     }
@@ -452,8 +452,8 @@ export default function StockMonitoring() {
                     <td style={{ ...styles.td, textAlign: "center" }}>
                       {!p.active ? (
                         <span style={styles.statusInactive}>Inactive</span>
-                      ) : p.quality_status && p.quality_status !== "passed" ? (
-                        <span style={styles.statusPending}>Pending Inspection</span>
+                      ) : (p.pending_inspection_qty ?? 0) > 0 || (p.quality_status && p.quality_status !== "passed") ? (
+                        <span style={styles.statusPending}>Pending inspection: {p.pending_inspection_qty ?? 0}</span>
                       ) : isOutOfStock ? (
                         <span style={styles.statusOut}>Out of Stock</span>
                       ) : isLowStock ? (

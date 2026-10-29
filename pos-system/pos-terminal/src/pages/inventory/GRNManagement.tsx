@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { isAxiosError } from "axios";
 import {
   CreateGRNItem,
   GoodsReceivedNote,
+  LocalPurchaseOrder,
   Product,
   Supplier,
 } from "@/types";
@@ -16,6 +17,7 @@ import {
   FileCheck,
   Plus,
   PackageCheck,
+  AlertTriangle,
   Printer,
   X,
   CheckCircle2,
@@ -32,6 +34,7 @@ export default function GRNManagement() {
   const [grnList, setGrnList] = useState<GoodsReceivedNote[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [lpos, setLpos] = useState<LocalPurchaseOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -50,6 +53,7 @@ export default function GRNManagement() {
     lead_time_days: 0,
   });
   const [poNumber, setPoNumber] = useState("");
+  const [selectedLpoId, setSelectedLpoId] = useState("");
   const [deliveryNote, setDeliveryNote] = useState("");
   const [invoiceNo, setInvoiceNo] = useState("");
   const [receivingLocation, setReceivingLocation] = useState("");
@@ -57,21 +61,38 @@ export default function GRNManagement() {
   const [notes, setNotes] = useState("");
   const [items, setItems] = useState<GRNLineForm[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
+  const preselectedLpoHandled = useRef(false);
 
   useEffect(() => {
     loadData();
   }, []);
 
+  useEffect(() => {
+    if (loading || preselectedLpoHandled.current) return;
+    const lpoID = new URLSearchParams(window.location.search).get("po_id");
+    if (!lpoID) {
+      preselectedLpoHandled.current = true;
+      return;
+    }
+    const lpo = lpos.find((candidate) => candidate.id === lpoID);
+    if (!lpo) return;
+    preselectedLpoHandled.current = true;
+    openCreateModal();
+    selectPurchaseOrder(lpo.id);
+  }, [loading, lpos, products]);
+
   async function loadData() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [options, serverGRNs] = await Promise.all([
+      const [options, serverGRNs, purchaseOrders] = await Promise.all([
         DataService.getGRNFormOptions(),
         DataService.getGRNs(),
+        DataService.getLPOs(),
       ]);
       setSuppliers(options.suppliers);
       setProducts(options.products);
+      setLpos(purchaseOrders);
       setSupplierId((current) => current || options.suppliers[0]?.id || "");
       setGrnList(serverGRNs);
     } catch (error) {
@@ -85,6 +106,7 @@ export default function GRNManagement() {
       id: `grni-${Date.now()}-${Math.random().toString(36).substring(7)}`,
       product_id: product?.id || "",
       product_name: product?.name || "",
+      unit: product?.unit || "pcs",
       expected_qty: 0,
       received_qty: 0,
       damaged_qty: 0,
@@ -96,7 +118,7 @@ export default function GRNManagement() {
       line_total_cents: 0,
       product_mode: product ? "catalog" : "manual",
       manual_sku: "",
-      manual_unit: product?.unit || "each",
+      manual_unit: product?.unit || "pcs",
       manual_price_cents: product?.price_cents || 0,
       manual_reorder_level: product?.reorder_level || 0,
   });
@@ -111,6 +133,7 @@ export default function GRNManagement() {
     setSupplierMode("catalog");
     setManualSupplier({ name: "", contact: "", payment_terms: "", lead_time_days: 0 });
     setSupplierId(suppliers[0]?.id || "");
+    setSelectedLpoId("");
     setPoNumber("");
     setDeliveryNote("");
     setInvoiceNo("");
@@ -119,6 +142,35 @@ export default function GRNManagement() {
     setReceivingLocation("");
     setItems([createLineItem(products[0])]);
     setShowCreateModal(true);
+  };
+
+  const selectPurchaseOrder = (lpoID: string) => {
+    setSelectedLpoId(lpoID);
+    const lpo = lpos.find((candidate) => candidate.id === lpoID);
+    if (!lpo) {
+      setPoNumber("");
+      setItems([createLineItem(products[0])]);
+      return;
+    }
+    setSupplierMode("catalog");
+    setSupplierId(lpo.supplier_id);
+    setPoNumber(lpo.lpo_number);
+    setItems(lpo.items
+      .filter((item) => item.quantity_ordered > item.quantity_received)
+      .map((item) => {
+        const product = products.find((candidate) => candidate.id === item.product_id);
+        return {
+          ...createLineItem(product),
+          product_id: product?.id || "",
+          product_name: product?.name || item.product_name,
+          unit: item.unit || product?.unit || "pcs",
+          expected_qty: item.quantity_ordered - item.quantity_received,
+          unit_cost_cents: item.unit_cost,
+          product_mode: product ? "catalog" as const : "manual" as const,
+          manual_sku: product?.sku || "",
+          manual_unit: item.unit || product?.unit || "pcs",
+        };
+      }));
   };
 
   const handleUpdateItem = (index: number, updates: Partial<GRNLineForm>) => {
@@ -178,6 +230,7 @@ export default function GRNManagement() {
       await DataService.createGRN({
         idempotency_key: OfflineEngine.generateIdempotencyKey("GRN"),
         device_id: OfflineEngine.getDeviceId(),
+        lpo_id: selectedLpoId || undefined,
         ...(supplierMode === "catalog"
           ? { supplier_id: supplierId }
           : { supplier: manualSupplier }),
@@ -225,7 +278,8 @@ export default function GRNManagement() {
   };
 
   const totalValueSum = grnList.reduce((s, g) => s + g.total_value_cents, 0);
-  const pendingInspectionProducts = products.filter((product) => product.active && product.quality_status && product.quality_status !== "passed");
+  const pendingInspectionGrns = grnList.filter((grn) => grn.status === "PENDING_INSPECTION");
+  const releasedGrnCount = grnList.length - pendingInspectionGrns.length;
 
   return (
     <div style={styles.container}>
@@ -234,7 +288,7 @@ export default function GRNManagement() {
         <div>
           <h1 style={styles.pageTitle}>Goods Received Notes (GRN)</h1>
           <div style={styles.pageSubtitle}>
-            Record deliveries and update the server inventory in one transaction
+            Record deliveries; accepted units stay held until quality inspection passes
           </div>
         </div>
 
@@ -251,12 +305,12 @@ export default function GRNManagement() {
 
       {loadError && <div role="alert" style={styles.formError}>{loadError}</div>}
 
-      {pendingInspectionProducts.length > 0 && (
+      {pendingInspectionGrns.length > 0 && (
         <div style={styles.pendingInspectionBanner}>
           <div>
-            <strong>Procurement hold:</strong> {pendingInspectionProducts.length} item(s) are awaiting quality inspection and cannot be released to stock until approved.
+            <strong>Procurement hold:</strong> {pendingInspectionGrns.length} delivery note(s) have accepted quantities awaiting quality inspection.
           </div>
-          <div style={styles.pendingInspectionMeta}>GRN is still valid; stock remains blocked until quality sign-off.</div>
+          <div style={styles.pendingInspectionMeta}>Pending quantities are excluded from stock and sales until quality sign-off.</div>
         </div>
       )}
 
@@ -269,9 +323,9 @@ export default function GRNManagement() {
         </div>
 
         <div style={styles.kpiCard}>
-          <div style={styles.kpiLabel}>SERVER-SAVED NOTES</div>
-          <div style={{ ...styles.kpiValue, color: "#10b981" }}>{grnList.length}</div>
-          <div style={styles.kpiSub}>Inventory updated transactionally</div>
+          <div style={styles.kpiLabel}>RELEASED NOTES</div>
+          <div style={{ ...styles.kpiValue, color: "#10b981" }}>{releasedGrnCount}</div>
+          <div style={styles.kpiSub}>Passed inspection and added to stock</div>
         </div>
 
         <div style={styles.kpiCard}>
@@ -348,9 +402,11 @@ export default function GRNManagement() {
                     </td>
 
                     <td style={{ ...styles.td, textAlign: "center" }}>
-                      <span style={styles.statusSynced}>
-                        <CheckCircle2 size={12} /> SAVED
-                      </span>
+                      {grn.status === "PENDING_INSPECTION" ? (
+                        <span style={styles.statusPending}><AlertTriangle size={12} /> PENDING INSPECTION</span>
+                      ) : (
+                        <span style={styles.statusSynced}><CheckCircle2 size={12} /> RELEASED</span>
+                      )}
                     </td>
 
                     <td style={{ ...styles.td, textAlign: "right" }}>
@@ -410,6 +466,20 @@ export default function GRNManagement() {
                       </option>
                     ))}
                     <option value="__manual__">Enter supplier manually…</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label style={styles.fieldLabel}>Link Purchase Order</label>
+                  <select
+                    style={styles.select}
+                    value={selectedLpoId}
+                    onChange={(e) => selectPurchaseOrder(e.target.value)}
+                  >
+                    <option value="">Direct / external delivery</option>
+                    {lpos.filter((lpo) => lpo.status === "sent" || lpo.status === "partially_received").map((lpo) => (
+                      <option key={lpo.id} value={lpo.id}>{lpo.lpo_number} - {lpo.supplier_name}</option>
+                    ))}
                   </select>
                 </div>
 
@@ -538,7 +608,7 @@ export default function GRNManagement() {
                   style={styles.btnPrimary}
                   disabled={submitting}
                 >
-                  {submitting ? "Saving GRN…" : "Save GRN & Update Stock"}
+                  {submitting ? "Saving GRN…" : "Save GRN & Hold for Inspection"}
                 </button>
               </div>
             </form>
@@ -750,6 +820,17 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 4,
     backgroundColor: "rgba(16, 185, 129, 0.12)",
     color: "#34d399",
+    padding: "3px 8px",
+    borderRadius: 4,
+    fontSize: 10.5,
+    fontWeight: 800,
+  },
+  statusPending: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "rgba(245, 158, 11, 0.14)",
+    color: "#fbbf24",
     padding: "3px 8px",
     borderRadius: 4,
     fontSize: 10.5,

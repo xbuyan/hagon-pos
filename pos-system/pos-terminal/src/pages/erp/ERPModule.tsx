@@ -3,6 +3,7 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import { api } from "@/api/client";
 import { formatMoney } from "@/hooks/money";
 import { getERPModule, type ERPField } from "@/erp/modules";
+import QualityDashboard from "@/features/quality/components/QualityDashboard";
 import { useAuthStore } from "@/store/authStore";
 import { ArrowLeft, Plus, RefreshCw } from "lucide-react";
 
@@ -157,10 +158,13 @@ export default function ERPModule() {
   if (!user || !module.roles.includes(user.role)) return <div style={styles.page}><div role="alert" style={styles.error}>Your role does not have access to this ERP module.</div><Link to="/erp/maintenance" style={styles.backLink}><ArrowLeft size={15} /> Back to ERP</Link></div>;
   if (module.key === "procurement") return <Navigate to="/procurement" replace />;
   if (module.key === "maintenance") return <MaintenanceWorkspace />;
+  if (module.key === "quality") return <QualityDashboard />;
   return <GenericWorkspace key={module.key} module={module} />;
 }
 
 function GenericWorkspace({ module }: { module: NonNullable<ReturnType<typeof getERPModule>> }) {
+  const userRole = useAuthStore((state) => state.user?.role);
+  const canCreate = !module.createRoles || (!!userRole && module.createRoles.includes(userRole));
   const [rows, setRows] = useState<Row[]>([]);
   const [values, setValues] = useState(() => initialValues(module.fields));
   const [loading, setLoading] = useState(true);
@@ -238,7 +242,7 @@ function GenericWorkspace({ module }: { module: NonNullable<ReturnType<typeof ge
   return <div style={styles.page}>
     <div style={styles.header}>
       <div><div style={styles.eyebrow}>ERP / {module.label}</div><h1 style={styles.title}>{module.label}</h1><p style={styles.subtitle}>{module.description}</p></div>
-      <div style={styles.headerActions}><button type="button" style={styles.iconButton} title="Refresh records" onClick={() => void load()}><RefreshCw size={16} /></button><button type="button" style={styles.primaryButton} onClick={() => setShowForm((current) => !current)}><Plus size={16} /> New record</button></div>
+      <div style={styles.headerActions}><button type="button" style={styles.iconButton} title="Refresh records" onClick={() => void load()}><RefreshCw size={16} /></button>{canCreate && <button type="button" style={styles.primaryButton} onClick={() => setShowForm((current) => !current)}><Plus size={16} /> New record</button>}</div>
     </div>
     <div style={styles.metrics}>
       <Metric label="Records" value={rows.length} />
@@ -246,7 +250,7 @@ function GenericWorkspace({ module }: { module: NonNullable<ReturnType<typeof ge
       <Metric label="Latest entry" value={rows[0]?.created_at ? new Date(String(rows[0].created_at)).toLocaleDateString() : "-"} tone="#60a5fa" />
     </div>
     {error && <div role="alert" style={styles.error}>{error}</div>}
-    {showForm && <section style={styles.panel}><div style={styles.panelHeading}><div><h2 style={styles.sectionTitle}>Create {module.label.toLowerCase()} record</h2><p style={styles.sectionSubtitle}>Required fields are marked with an asterisk.</p></div></div><RecordForm fields={module.fields} values={values} setValues={setValues} submitting={saving} submitLabel="Save record" onSubmit={(event) => void submit(event)} /></section>}
+    {canCreate && showForm && <section style={styles.panel}><div style={styles.panelHeading}><div><h2 style={styles.sectionTitle}>Create {module.label.toLowerCase()} record</h2><p style={styles.sectionSubtitle}>Required fields are marked with an asterisk.</p></div></div><RecordForm fields={module.fields} values={values} setValues={setValues} submitting={saving} submitLabel="Save record" onSubmit={(event) => void submit(event)} /></section>}
     {paymentRun && <form onSubmit={(event) => void recordPayrollPayment(event)} style={styles.completePanel}>
       <div><h2 style={styles.sectionTitle}>Record payroll payment</h2><p style={styles.sectionSubtitle}>{String(paymentRun.employee)} · net {formatMoney(Number(paymentRun.net_cents ?? 0))}</p></div>
       <label style={styles.fieldLabel}>Payment reference<input style={styles.input} required value={paymentReference} onChange={(event) => setPaymentReference(event.target.value)} /></label>

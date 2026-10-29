@@ -50,6 +50,7 @@ export interface Product {
   batch_number?: string;
   expiry_date?: string;
   quality_status?: QualityStatus;
+  pending_inspection_qty?: number;
   inspection_reference?: string;
   packaging_method?: string;
   packaging_material?: string;
@@ -113,6 +114,7 @@ export interface SaleItem {
   sale_id: string;
   product_id: string;
   product_name: string;
+  unit: string;
   unit_price_cents: number;
   quantity: number;
   line_total_cents: number;
@@ -178,17 +180,19 @@ export interface Supplier {
 // ----------------------------------------------------------------------------
 // GOODS RECEIVED NOTE (GRN)
 // ----------------------------------------------------------------------------
-export type GRNStatus = "DRAFT" | "PENDING_SYNC" | "SYNCED" | "REJECTED";
+export type GRNStatus = "DRAFT" | "PENDING_SYNC" | "PENDING_INSPECTION" | "SYNCED" | "REJECTED";
 
 export interface GRNItem {
   id: string;
   product_id: string;
   product_name: string;
+  unit: string;
   expected_qty: number;
   received_qty: number;
   damaged_qty: number;
   rejected_qty: number;
   free_qty: number;
+  quality_released_qty?: number;
   unit_cost_cents: number;
   batch_number?: string;
   expiry_date?: string;
@@ -251,6 +255,7 @@ export interface CreateGRNItem {
 export interface CreateGoodsReceivedNote {
   idempotency_key: string;
   device_id: string;
+  lpo_id?: string;
   supplier_id?: string;
   supplier?: NewGRNSupplier;
   po_number?: string;
@@ -298,10 +303,11 @@ export interface TillSession {
 // ----------------------------------------------------------------------------
 // OFFLINE QUEUE & SYNC
 // ----------------------------------------------------------------------------
-export type SyncOperationType = "SALE" | "GRN" | "RETURN" | "STOCK_ADJUST" | "TILL_MOVE";
+export type SyncOperationType = "SALE" | "GRN" | "RETURN" | "STOCK_ADJUST" | "TILL_MOVE" | "LPO_CREATE" | "LPO_SEND" | "LPO_RECEIVE" | "QUALITY_INSPECTION";
 
 export interface SyncQueueItem {
   operation_id: string;
+  sequence?: number;
   device_id: string;
   entity_type: SyncOperationType;
   entity_id: string;
@@ -311,6 +317,7 @@ export interface SyncQueueItem {
   attempts: number;
   status: "PENDING" | "UPLOADING" | "SYNCED" | "CONFLICT" | "FAILED";
   last_error?: string;
+  synced_at?: string;
 }
 
 export interface StockValuationRow {
@@ -318,6 +325,32 @@ export interface StockValuationRow {
   warehouse_name: string;
   valuation_cents: number;
   total_quantity: number;
+}
+
+export interface StockMovementRow {
+  id: string;
+  product_id: string;
+  product_name: string;
+  category_name: string;
+  warehouse_name: string;
+  movement_type: string;
+  change_qty: number;
+  reason: string;
+  reference_type?: string;
+  reference_id?: string;
+  created_at: string;
+}
+
+export interface ReorderSuggestionRow {
+  product_id: string;
+  sku: string;
+  product_name: string;
+  category_name: string;
+  stock_on_hand: number;
+  reorder_level: number;
+  suggested_order_qty: number;
+  avg_daily_sales: number;
+  lead_time_days: number;
 }
 
 export interface PurchaseRequisitionItem {
@@ -346,6 +379,7 @@ export interface LPOItem {
   lpo_id?: string;
   product_id?: string;
   product_name: string;
+  unit: string;
   quantity_ordered: number;
   quantity_received: number;
   unit_cost: number;

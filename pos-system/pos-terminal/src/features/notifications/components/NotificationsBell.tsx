@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { CSSProperties } from "react";
-import { Bell, CheckCheck, X } from "lucide-react";
+import { Bell, Check, CheckCheck, X } from "lucide-react";
 import {
   getUnreadNotificationCount,
   listNotifications,
@@ -16,6 +16,7 @@ export default function NotificationsBell() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [error, setError] = useState("");
+  const [markingReadId, setMarkingReadId] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -40,16 +41,34 @@ export default function NotificationsBell() {
   const markAllRead = async () => {
     try {
       await markAllNotificationsRead();
-      await refresh();
+      setNotifications([]);
+      setUnreadCount(0);
     } catch (updateError) {
       setError(updateError instanceof Error ? updateError.message : "Could not update notifications.");
     }
   };
 
+  const markRead = async (item: Notification) => {
+    if (item.read_at || markingReadId) return;
+    setMarkingReadId(item.id);
+    try {
+      await markNotificationRead(item.id);
+      setNotifications((current) => current.filter((notification) => notification.id !== item.id));
+      setUnreadCount((current) => Math.max(0, current - 1));
+    } catch (updateError) {
+      setError(updateError instanceof Error ? updateError.message : "Could not update notification.");
+    } finally {
+      setMarkingReadId(null);
+    }
+  };
+
   const openNotification = async (item: Notification) => {
     try {
-      if (!item.read_at) await markNotificationRead(item.id);
-      await refresh();
+      if (!item.read_at) {
+        await markNotificationRead(item.id);
+        setNotifications((current) => current.filter((notification) => notification.id !== item.id));
+        setUnreadCount((current) => Math.max(0, current - 1));
+      }
       setOpen(false);
       if (item.link) navigate(item.link);
     } catch (updateError) {
@@ -73,7 +92,7 @@ export default function NotificationsBell() {
         {unreadCount > 0 && <span style={styles.badge}>{unreadCount > 99 ? "99+" : unreadCount}</span>}
       </button>
       {open && (
-        <section aria-label="Notifications" style={styles.panel}>
+        <section aria-label="Notifications" style={styles.panel} className="notification-panel">
           <header style={styles.panelHeader}>
             <strong>Notifications</strong>
             <div style={{ display: "flex", gap: 8 }}>
@@ -92,19 +111,34 @@ export default function NotificationsBell() {
             {notifications.length === 0 && !error ? (
               <div style={styles.empty}>You’re all caught up.</div>
             ) : notifications.map((item) => (
-              <button
-                type="button"
+              <article
                 key={item.id}
-                onClick={() => void openNotification(item)}
+                className={`notification-item${item.read_at ? "" : " notification-unread"}`}
                 style={{ ...styles.item, ...(item.read_at ? {} : styles.unreadItem) }}
               >
-                <span style={styles.category}>{item.category.replace(/_/g, " ")}</span>
-                <strong style={styles.title}>{item.title}</strong>
-                <span style={styles.message}>{item.message}</span>
-                <time style={styles.time} dateTime={item.created_at}>
-                  {new Date(item.created_at).toLocaleString()}
-                </time>
-              </button>
+                <button type="button" onClick={() => void openNotification(item)} style={styles.itemContent}>
+                  <span style={styles.category} className="notification-category">{item.category.replace(/_/g, " ")}</span>
+                  <strong style={styles.title} className="notification-title">{item.title}</strong>
+                  <span style={styles.message} className="notification-message">{item.message}</span>
+                  <time style={styles.time} className="notification-time" dateTime={item.created_at}>
+                    {new Date(item.created_at).toLocaleString()}
+                  </time>
+                </button>
+                {!item.read_at && (
+                  <button
+                    type="button"
+                    onClick={() => void markRead(item)}
+                    disabled={markingReadId === item.id}
+                    style={styles.markReadButton}
+                    className="notification-mark-read"
+                    aria-label={`Mark ${item.title} as read`}
+                    title="Mark as read"
+                  >
+                    <Check size={14} />
+                    <span>{markingReadId === item.id ? "Saving..." : "Mark as read"}</span>
+                  </button>
+                )}
+              </article>
             ))}
           </div>
         </section>
@@ -179,15 +213,39 @@ const styles: Record<string, CSSProperties> = {
     width: "100%",
     flexDirection: "column",
     gap: 4,
-    padding: "12px 14px",
+    padding: "8px 10px",
     border: 0,
     borderBottom: "1px solid #27272a",
     background: "transparent",
     color: "#e4e4e7",
+  },
+  unreadItem: { background: "#27272a" },
+  itemContent: {
+    display: "flex",
+    width: "100%",
+    flexDirection: "column",
+    gap: 4,
+    padding: "4px",
+    border: 0,
+    background: "transparent",
+    color: "inherit",
     textAlign: "left",
     cursor: "pointer",
   },
-  unreadItem: { background: "#27272a" },
+  markReadButton: {
+    display: "inline-flex",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 5,
+    padding: "4px 6px",
+    border: 0,
+    borderRadius: 4,
+    background: "transparent",
+    color: "#d4d4d8",
+    fontSize: 11,
+    fontWeight: 700,
+    cursor: "pointer",
+  },
   category: { color: "#f87171", fontSize: 10, fontWeight: 800, textTransform: "uppercase" },
   title: { fontSize: 13 },
   message: { color: "#a1a1aa", fontSize: 12, lineHeight: 1.4 },

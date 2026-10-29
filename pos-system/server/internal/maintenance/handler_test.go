@@ -1,16 +1,55 @@
 package maintenance
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	database "pos-server/internal/platform/database"
 	"pos-server/internal/testutil"
 
 	"github.com/gin-gonic/gin"
 )
+
+func TestMaintenanceMigrationRecreatesTablesForExistingDatabases(t *testing.T) {
+	db, _, _ := testutil.NewTestDatabase(t)
+	ctx := context.Background()
+	for _, table := range []string{
+		"maintenance_history",
+		"maintenance_spare_parts",
+		"maintenance_work_orders",
+		"maintenance_requests",
+		"maintenance_equipment",
+	} {
+		if _, err := db.Exec(ctx, "DROP TABLE "+table); err != nil {
+			t.Fatalf("drop %s for upgrade simulation: %v", table, err)
+		}
+	}
+	if _, err := db.Exec(ctx, `DELETE FROM schema_migrations WHERE name = '0011_maintenance_schema.sql'`); err != nil {
+		t.Fatalf("reset maintenance migration record: %v", err)
+	}
+	if err := database.RunMigrations(db); err != nil {
+		t.Fatalf("rerun maintenance schema migration: %v", err)
+	}
+	for _, table := range []string{
+		"maintenance_equipment",
+		"maintenance_requests",
+		"maintenance_work_orders",
+		"maintenance_spare_parts",
+		"maintenance_history",
+	} {
+		var count int
+		if err := db.QueryRow(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1`, table).Scan(&count); err != nil {
+			t.Fatalf("check %s migration: %v", table, err)
+		}
+		if count != 1 {
+			t.Errorf("table %s missing after migration", table)
+		}
+	}
+}
 
 func TestEquipmentAndAnalyticsFlow(t *testing.T) {
 	database, _, _ := testutil.NewTestDatabase(t)

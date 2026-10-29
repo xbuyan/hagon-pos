@@ -27,6 +27,7 @@ type LPOHandler struct {
 type lpoItemInput struct {
 	ProductID       string `json:"product_id"`
 	ProductName     string `json:"product_name"`
+	Unit            string `json:"unit"`
 	QuantityOrdered int    `json:"quantity_ordered" binding:"required,gt=0"`
 	UnitCost        *int64 `json:"unit_cost" binding:"required,gte=0"`
 }
@@ -39,11 +40,13 @@ type lpoSupplierInput struct {
 }
 
 type createLPORequest struct {
-	PRID         *string           `json:"pr_id"`
-	SupplierID   string            `json:"supplier_id"`
-	Supplier     *lpoSupplierInput `json:"supplier"`
-	ExpectedDate string            `json:"expected_date" binding:"required"` // YYYY-MM-DD
-	Items        []lpoItemInput    `json:"items" binding:"required,dive"`
+	PRID           *string           `json:"pr_id"`
+	IdempotencyKey string            `json:"idempotency_key"`
+	DeviceID       string            `json:"device_id"`
+	SupplierID     string            `json:"supplier_id"`
+	Supplier       *lpoSupplierInput `json:"supplier"`
+	ExpectedDate   string            `json:"expected_date" binding:"required"` // YYYY-MM-DD
+	Items          []lpoItemInput    `json:"items" binding:"required,dive"`
 }
 
 // Create generates a new Local Purchase Order
@@ -88,6 +91,20 @@ func (h *LPOHandler) Create(c *gin.Context) {
 		return
 	}
 	defer tx.Rollback(ctx)
+	if key := strings.TrimSpace(req.IdempotencyKey); key != "" {
+		var existingID, existingNumber, existingStatus string
+		err := tx.QueryRow(ctx, `
+			SELECT id, lpo_number, status FROM local_purchase_orders WHERE idempotency_key = ?1`, key).
+			Scan(&existingID, &existingNumber, &existingStatus)
+		if err == nil {
+			c.JSON(http.StatusOK, gin.H{"id": existingID, "lpo_number": existingNumber, "status": existingStatus, "idempotency_key": key, "already_processed": true})
+			return
+		}
+		if err != sql.ErrNoRows {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not check LPO idempotency"})
+			return
+		}
+	}
 
 	// Generate sequential LPO number: LPO-YYYY-NNNN
 	var seq int
@@ -131,10 +148,10 @@ func (h *LPOHandler) Create(c *gin.Context) {
 
 	var lpoID string
 	err = tx.QueryRow(ctx, `
-		INSERT INTO local_purchase_orders (pr_id, supplier_id, status, expected_date, total_amount, created_by, lpo_number)
-		VALUES (?1, ?2, 'draft', ?3, ?4, ?5, ?6)
+		INSERT INTO local_purchase_orders (pr_id, supplier_id, status, expected_date, total_amount, created_by, lpo_number, idempotency_key)
+		VALUES (?1, ?2, 'draft', ?3, ?4, ?5, ?6, NULLIF(?7, ''))
 		RETURNING id`,
-		req.PRID, req.SupplierID, expDate, totalAmount, userIDStr, lpoNo,
+		req.PRID, req.SupplierID, expDate, totalAmount, userIDStr, lpoNo, strings.TrimSpace(req.IdempotencyKey),
 	).Scan(&lpoID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -143,14 +160,18 @@ func (h *LPOHandler) Create(c *gin.Context) {
 
 	for _, item := range req.Items {
 		itemName := item.ProductName
+		itemUnit := strings.TrimSpace(item.Unit)
 		if item.ProductID == "" {
 			itemName = strings.TrimSpace(itemName)
 			if itemName == "" {
 				c.JSON(http.StatusBadRequest, gin.H{"error": "product_name is required for manual LPO items"})
 				return
 			}
+			if itemUnit == "" {
+				itemUnit = "pcs"
+			}
 		} else {
-			err = tx.QueryRow(ctx, `SELECT name FROM products WHERE id = ?1`, item.ProductID).Scan(&itemName)
+			err = tx.QueryRow(ctx, `SELECT name, unit FROM products WHERE id = ?1`, item.ProductID).Scan(&itemName, &itemUnit)
 			if err != nil {
 				c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("product %s not found", item.ProductID)})
 				return
@@ -160,9 +181,9 @@ func (h *LPOHandler) Create(c *gin.Context) {
 		unitCost := *item.UnitCost
 		lineTotal := unitCost * int64(item.QuantityOrdered)
 		_, err = tx.Exec(ctx, `
-			INSERT INTO lpo_items (lpo_id, product_id, item_name, quantity_ordered, quantity_received, unit_cost, line_total)
-			VALUES (?1, NULLIF(?2, ''), ?3, ?4, 0, ?5, ?6)`,
-			lpoID, item.ProductID, itemName, item.QuantityOrdered, unitCost, lineTotal)
+			INSERT INTO lpo_items (lpo_id, product_id, item_name, unit, quantity_ordered, quantity_received, unit_cost, line_total)
+			VALUES (?1, NULLIF(?2, ''), ?3, ?4, ?5, 0, ?6, ?7)`,
+			lpoID, item.ProductID, itemName, itemUnit, item.QuantityOrdered, unitCost, lineTotal)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
@@ -194,7 +215,7 @@ func (h *LPOHandler) Create(c *gin.Context) {
 		}
 	}
 
-	c.JSON(http.StatusCreated, gin.H{"id": lpoID, "lpo_number": lpoNo, "status": "draft"})
+	c.JSON(http.StatusCreated, gin.H{"id": lpoID, "lpo_number": lpoNo, "status": "draft", "idempotency_key": req.IdempotencyKey})
 }
 
 // List lists LPOs
@@ -202,7 +223,7 @@ func (h *LPOHandler) List(c *gin.Context) {
 	rows, err := h.DB.Query(context.Background(), `
 		SELECT lpo.id, lpo.pr_id, lpo.supplier_id, sup.name as supplier_name, lpo.status, lpo.expected_date, lpo.total_amount, lpo.created_by, u.name as created_by_name, lpo.lpo_number, lpo.created_at,
 		       COALESCE(lpi.id, ''), COALESCE(lpi.lpo_id, ''), COALESCE(lpi.product_id, ''),
-		       COALESCE(lpi.item_name, p.name, ''), COALESCE(lpi.quantity_ordered, 0),
+		       COALESCE(lpi.item_name, p.name, ''), COALESCE(lpi.unit, p.unit, 'pcs'), COALESCE(lpi.quantity_ordered, 0),
 		       COALESCE(lpi.quantity_received, 0), COALESCE(lpi.unit_cost, 0), COALESCE(lpi.line_total, 0)
 		FROM local_purchase_orders lpo
 		JOIN suppliers sup ON lpo.supplier_id = sup.id
@@ -225,7 +246,7 @@ func (h *LPOHandler) List(c *gin.Context) {
 			&lpo.ID, &lpo.PRID, &lpo.SupplierID, &lpo.SupplierName, &lpo.Status,
 			&lpo.ExpectedDate, &lpo.TotalAmount, &lpo.CreatedBy, &lpo.CreatedByName,
 			&lpo.LPONumber, &lpo.CreatedAt, &item.ID, &item.LPOID, &item.ProductID,
-			&item.ProductName, &item.QuantityOrdered, &item.QuantityReceived,
+			&item.ProductName, &item.Unit, &item.QuantityOrdered, &item.QuantityReceived,
 			&item.UnitCost, &item.LineTotal,
 		)
 		if err != nil {
@@ -270,7 +291,7 @@ func (h *LPOHandler) Get(c *gin.Context) {
 	}
 
 	rows, err := h.DB.Query(ctx, `
-		SELECT lpi.id, lpi.lpo_id, COALESCE(lpi.product_id, ''), COALESCE(lpi.item_name, p.name, ''), lpi.quantity_ordered, lpi.quantity_received, lpi.unit_cost, lpi.line_total
+		SELECT lpi.id, lpi.lpo_id, COALESCE(lpi.product_id, ''), COALESCE(lpi.item_name, p.name, ''), COALESCE(lpi.unit, p.unit, 'pcs'), lpi.quantity_ordered, lpi.quantity_received, lpi.unit_cost, lpi.line_total
 		FROM lpo_items lpi
 		LEFT JOIN products p ON lpi.product_id = p.id
 		WHERE lpi.lpo_id = ?1`, id)
@@ -283,7 +304,7 @@ func (h *LPOHandler) Get(c *gin.Context) {
 	items := []models.LPOItem{}
 	for rows.Next() {
 		var item models.LPOItem
-		err := rows.Scan(&item.ID, &item.LPOID, &item.ProductID, &item.ProductName, &item.QuantityOrdered, &item.QuantityReceived, &item.UnitCost, &item.LineTotal)
+		err := rows.Scan(&item.ID, &item.LPOID, &item.ProductID, &item.ProductName, &item.Unit, &item.QuantityOrdered, &item.QuantityReceived, &item.UnitCost, &item.LineTotal)
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
@@ -319,11 +340,16 @@ type receiveItemInput struct {
 }
 
 type receiveGoodsRequest struct {
-	Items []receiveItemInput `json:"items" binding:"required,dive"`
+	Items          []receiveItemInput `json:"items" binding:"required,dive"`
+	IdempotencyKey string             `json:"idempotency_key"`
+	DeviceID       string             `json:"device_id"`
 }
 
-// ReceiveGoods receives products against an LPO
 func (h *LPOHandler) ReceiveGoods(c *gin.Context) {
+	h.RejectDirectReceipt(c)
+}
+
+func (h *LPOHandler) receiveGoodsLegacy(c *gin.Context) {
 	id := c.Param("id")
 	userID, _ := c.Get("user_id")
 	userIDStr, _ := userID.(string)
@@ -345,6 +371,18 @@ func (h *LPOHandler) ReceiveGoods(c *gin.Context) {
 		return
 	}
 	defer tx.Rollback(ctx)
+	if key := strings.TrimSpace(req.IdempotencyKey); key != "" {
+		var priorStatus string
+		err := tx.QueryRow(ctx, `SELECT resulting_status FROM lpo_receipts WHERE idempotency_key = ?1 AND lpo_id = ?2`, key, id).Scan(&priorStatus)
+		if err == nil {
+			c.JSON(http.StatusOK, gin.H{"status": priorStatus, "already_processed": true})
+			return
+		}
+		if err != sql.ErrNoRows {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not check LPO receipt idempotency"})
+			return
+		}
+	}
 
 	var storeID string
 
@@ -491,6 +529,14 @@ func (h *LPOHandler) ReceiveGoods(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	if key := strings.TrimSpace(req.IdempotencyKey); key != "" {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO lpo_receipts (lpo_id, idempotency_key, device_id, resulting_status)
+			VALUES (?1, ?2, ?3, ?4)`, id, key, req.DeviceID, newStatus); err != nil {
+			c.JSON(http.StatusConflict, gin.H{"error": "LPO receipt operation was already applied"})
+			return
+		}
+	}
 
 	audit.LogAuditTx(ctx, tx, userIDStr, "receive_goods", "local_purchase_order", id, map[string]interface{}{"from_status": currentStatus, "to_status": newStatus, "items_received": len(req.Items)})
 
@@ -500,6 +546,10 @@ func (h *LPOHandler) ReceiveGoods(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"status": newStatus})
+}
+
+func (h *LPOHandler) RejectDirectReceipt(c *gin.Context) {
+	c.JSON(http.StatusConflict, gin.H{"error": "record LPO deliveries through a GRN; stock remains unavailable until quality inspection passes"})
 }
 
 // Cancel cancels the LPO

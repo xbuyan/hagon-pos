@@ -70,6 +70,19 @@ func TestNotificationListIsUserScopedAndCanMarkRead(t *testing.T) {
 	if count.Code != http.StatusOK || count.Body.String() != `{"unread_count":0}` {
 		t.Fatalf("updated unread count status=%d body=%s", count.Code, count.Body.String())
 	}
+	unread := invokeHandler(t, handler.List, http.MethodGet, "/api/notifications?unread_only=true", userID)
+	if unread.Code != http.StatusOK || unread.Body.String() != "[]" {
+		t.Fatalf("unread notifications after marking read status=%d body=%s", unread.Code, unread.Body.String())
+	}
+	var storedCount, readCount int
+	if err := database.QueryRow(ctx, `
+		SELECT COUNT(*), COUNT(read_at) FROM notifications WHERE recipient_id = ?1`, userID,
+	).Scan(&storedCount, &readCount); err != nil {
+		t.Fatalf("verify read notification remains stored: %v", err)
+	}
+	if storedCount != 1 || readCount != 1 {
+		t.Fatalf("stored notifications=%d read notifications=%d; want 1 and 1", storedCount, readCount)
+	}
 }
 
 func TestNotifyRolesSendsOnlyToActiveUsersInRequestedRoles(t *testing.T) {

@@ -466,7 +466,8 @@ func Register(r *gin.Engine, db *db.DB) {
 		projectsGroup.GET("", projectHandler.List)
 		projectsGroup.POST("", projectHandler.Create)
 		qualityGroup := api.Group("/quality")
-		qualityGroup.GET("", middleware.RequireRole("admin", "manager", "storekeeper", "quality_control_officer"), qualityHandler.List)
+		qualityGroup.GET("", middleware.RequireRole("admin", "manager", "storekeeper", "accountant", "procurement", "quality_control_officer"), qualityHandler.List)
+		qualityGroup.GET("/pending", middleware.RequireRole("admin", "manager", "storekeeper", "accountant", "procurement", "quality_control_officer"), qualityHandler.Pending)
 		qualityGroup.POST("", middleware.RequireRole("admin", "quality_control_officer"), qualityHandler.Create)
 		supplyChainGroup := api.Group("/supply-chain")
 		supplyChainGroup.Use(middleware.RequireRole("admin", "manager", "procurement"))
@@ -485,6 +486,12 @@ func Register(r *gin.Engine, db *db.DB) {
 				"/stock-valuation",
 				middleware.RequireRole("admin", "manager"),
 				reportHandler.StockValuation,
+			)
+
+			repGroup.GET(
+				"/stock-movements",
+				middleware.RequireRole("admin", "manager", "storekeeper"),
+				reportHandler.StockMovements,
 			)
 
 			repGroup.GET(

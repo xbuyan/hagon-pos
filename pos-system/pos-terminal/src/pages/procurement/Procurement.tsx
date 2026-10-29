@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { LocalPurchaseOrder, Product, PurchaseRequisition, Supplier } from "@/types";
 import { DataService } from "@/api/dataService";
 import { formatMoney } from "@/hooks/money";
@@ -7,7 +8,6 @@ import CreateSupplierModal from "@/features/procurement/components/CreateSupplie
 import {
   Truck,
   Plus,
-  PackageCheck,
   Building,
   FileCheck,
   CheckCircle2,
@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 export default function Procurement() {
+  const navigate = useNavigate();
   const [lpos, setLpos] = useState<LocalPurchaseOrder[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [requisitions, setRequisitions] = useState<PurchaseRequisition[]>([]);
@@ -46,26 +47,6 @@ export default function Procurement() {
     setProducts(pList);
     setLoading(false);
   }
-
-  const handleReceiveGoods = async (lpo: LocalPurchaseOrder) => {
-    if (!confirm(`Confirm receipt of all remaining items for ${lpo.lpo_number}? Catalog products will be added to inventory.`)) {
-      return;
-    }
-    setLpoError("");
-    const items = lpo.items
-      .map((item) => ({
-        lpo_item_id: item.id ?? "",
-        product_id: item.product_id,
-        received_quantity: item.quantity_ordered - item.quantity_received,
-      }))
-      .filter((item) => item.received_quantity > 0);
-    try {
-      await DataService.receiveLPOGoods(lpo.id, items);
-      await loadAll();
-    } catch (error) {
-      setLpoError(error instanceof Error ? error.message : "Could not receive this purchase order.");
-    }
-  };
 
   const handleSendLpo = async (lpo: LocalPurchaseOrder) => {
     setLpoError("");
@@ -229,11 +210,11 @@ export default function Procurement() {
                         {(lpo.status === "sent" || lpo.status === "partially_received") && (
                           <button
                             style={styles.receiveBtn}
-                            onClick={() => handleReceiveGoods(lpo)}
-                            title="Receive goods into inventory"
+                            onClick={() => navigate(`/grn?po_id=${encodeURIComponent(lpo.id)}`)}
+                            title="Record a delivery and send it for quality inspection"
                           >
-                            <PackageCheck size={14} />
-                            <span>Receive Goods</span>
+                            <FileCheck size={14} />
+                            <span>Record GRN</span>
                           </button>
                         )}
                         {isReceived && (

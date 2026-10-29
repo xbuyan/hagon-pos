@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { SyncQueueItem, Sale } from "@/types";
 import { DataService } from "@/api/dataService";
 import { OfflineEngine } from "@/api/offlineEngine";
+import { syncPendingOperations } from "@/api/syncService";
 import { formatMoney } from "@/hooks/money";
 import {
   RotateCw,
@@ -19,37 +20,37 @@ export default function Reconciliation() {
   const [queue, setQueue] = useState<SyncQueueItem[]>([]);
   const [sales, setSales] = useState<Sale[]>([]);
   const [syncing, setSyncing] = useState(false);
+  const [syncMessage, setSyncMessage] = useState("");
 
   useEffect(() => {
     loadData();
   }, []);
 
-  function loadData() {
-    setQueue(OfflineEngine.getSyncQueue());
+  async function loadData() {
+    setQueue(await OfflineEngine.getSyncQueueDurable());
     DataService.getSales().then(setSales);
   }
 
-  const handleProcessSync = () => {
+  const handleProcessSync = async () => {
     setSyncing(true);
-    setTimeout(() => {
-      const q = OfflineEngine.getSyncQueue();
-      q.forEach((item) => {
-        OfflineEngine.markItemStatus(item.operation_id, "SYNCED");
-      });
-      loadData();
+    setSyncMessage("");
+    try {
+      const result = await syncPendingOperations({ retryFailed: true });
+      setSyncMessage(`Synced ${result.synced}; failed ${result.failed}; conflicts ${result.conflicts}.`);
+      await loadData();
+    } finally {
       setSyncing(false);
-      alert("All offline transactions and GRN records verified and reconciled.");
-    }, 700);
+    }
   };
 
-  const handleClearSynced = () => {
-    OfflineEngine.clearSyncedQueue();
-    loadData();
+  const handleClearSynced = async () => {
+    await OfflineEngine.clearSyncedQueue();
+    await loadData();
   };
 
-  const pending = queue.filter((q) => q.status === "PENDING");
+  const pending = queue.filter((q) => q.status === "PENDING" || q.status === "FAILED");
   const synced = queue.filter((q) => q.status === "SYNCED");
-  const failed = queue.filter((q) => q.status === "FAILED");
+  const failed = queue.filter((q) => q.status === "FAILED" || q.status === "CONFLICT");
 
   // Reconciliation arithmetic
   const completedSales = sales.filter((s) => s.status === "completed");
@@ -80,7 +81,7 @@ export default function Reconciliation() {
 
         <div style={styles.headerActions}>
           {synced.length > 0 && (
-            <button style={styles.btnClear} onClick={handleClearSynced}>
+            <button style={styles.btnClear} onClick={() => void handleClearSynced()}>
               <Trash2 size={14} /> Clear Synced Logs
             </button>
           )}
@@ -88,13 +89,14 @@ export default function Reconciliation() {
           <button
             style={styles.btnPrimary}
             disabled={syncing || pending.length === 0}
-            onClick={handleProcessSync}
+            onClick={() => void handleProcessSync()}
           >
             <RotateCw size={15} className={syncing ? "animate-spin" : ""} />
             <span>{syncing ? "Reconciling Ledger..." : `Reconcile ${pending.length} Pending Records`}</span>
           </button>
         </div>
       </div>
+      {syncMessage && <div role="status" style={styles.syncMessage}>{syncMessage}</div>}
 
       {/* KPI Cards */}
       <div style={styles.kpiGrid}>
@@ -217,6 +219,7 @@ export default function Reconciliation() {
                 <th style={styles.th}>Queued At</th>
                 <th style={{ ...styles.th, textAlign: "center" }}>Attempts</th>
                 <th style={{ ...styles.th, textAlign: "center" }}>Sync State</th>
+                <th style={styles.th}>Details</th>
               </tr>
             </thead>
             <tbody>
@@ -238,12 +241,12 @@ export default function Reconciliation() {
                     </td>
                     <td style={{ ...styles.td, textAlign: "center" }}>{item.attempts}</td>
                     <td style={{ ...styles.td, textAlign: "center" }}>
-                      {isSynced ? (
-                        <span style={styles.matchedTag}>SYNCED</span>
-                      ) : (
-                        <span style={styles.pendingTag}>PENDING</span>
-                      )}
+                      {isSynced ? <span style={styles.matchedTag}>SYNCED</span> :
+                        item.status === "CONFLICT" ? <span style={styles.conflictTag}>CONFLICT</span> :
+                        item.status === "FAILED" ? <span style={styles.conflictTag}>FAILED</span> :
+                        <span style={styles.pendingTag}>{item.status}</span>}
                     </td>
+                    <td style={styles.td}>{item.last_error || "-"}</td>
                   </tr>
                 );
               })}
@@ -303,6 +306,8 @@ const styles: Record<string, React.CSSProperties> = {
     borderRadius: 8,
     fontSize: 13,
   },
+  syncMessage: { padding: "9px 12px", border: "1px solid #3f3f46", borderRadius: 6, background: "#18181b", color: "#d4d4d8", fontSize: 12 },
+  conflictTag: { backgroundColor: "rgba(239, 68, 68, 0.15)", color: "#fca5a5", padding: "4px 8px", borderRadius: 4, fontSize: 10, fontWeight: 800 },
   kpiGrid: {
     display: "grid",
     gridTemplateColumns: "repeat(4, 1fr)",

@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   CircleDollarSign,
+  ClipboardCheck,
   LayoutDashboard,
   Receipt,
   Scale,
@@ -47,6 +48,7 @@ export default function Sidebar({ offlinePendingCount }: Props) {
     { path: "/dashboard", label: "Dashboard", icon: LayoutDashboard, allowedRoles: ROUTE_ALLOWED_ROLES["/dashboard"] },
     { path: "/invoices", label: "Sales & Invoicing", icon: Receipt, allowedRoles: ROUTE_ALLOWED_ROLES["/invoices"] },
     { path: "/stock", label: "Stock Monitoring", icon: Boxes, allowedRoles: ROUTE_ALLOWED_ROLES["/stock"] },
+    { path: "/erp/quality", label: "Quality Inspections", icon: ClipboardCheck, allowedRoles: ["admin", "manager", "storekeeper", "accountant", "procurement", "quality_control_officer"] },
     { path: "/grn", label: "GRN Inbound", icon: ArrowDownLeft, allowedRoles: ROUTE_ALLOWED_ROLES["/grn"], badge: "OFFLINE" },
     { path: "/register", label: "Cash Register", icon: CircleDollarSign, allowedRoles: ROUTE_ALLOWED_ROLES["/register"] },
     { path: "/customers", label: "Customers & CRM", icon: UserCheck, allowedRoles: ROUTE_ALLOWED_ROLES["/customers"] },
@@ -57,7 +59,7 @@ export default function Sidebar({ offlinePendingCount }: Props) {
   ];
 
   const filteredNav = navItems.filter((item) => userRole && item.allowedRoles.includes(userRole));
-  const visibleERPModules = erpModules.filter((module) => userRole && module.roles.includes(userRole));
+  const visibleERPModules = erpModules.filter((module) => module.key !== "quality" && userRole && module.roles.includes(userRole));
 
   return (
     <aside style={styles.sidebar} className="no-print app-sidebar">
@@ -113,20 +115,32 @@ function NavigationLink({ item, pathname }: { item: NavigationItem; pathname: st
 }
 
 const styles: Record<string, React.CSSProperties> = {
-  sidebar: { width: 230, height: "calc(100vh - 58px)", backgroundColor: "#000000", borderRight: "1px solid #27272a", display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "12px 8px", flexShrink: 0, overflow: "hidden" },
+  sidebar: {
+    width: 230,
+    height: "calc(100vh - 58px)",
+    backgroundColor: "var(--hagon-surface-0)",
+    borderRight: "1px solid var(--hagon-border)",
+    display: "flex",
+    flexDirection: "column",
+    justifyContent: "space-between",
+    padding: "12px 8px",
+    flexShrink: 0,
+    overflow: "hidden",
+    color: "var(--hagon-text-main)",
+  },
   navMenu: { display: "flex", flexDirection: "column", gap: 3, minHeight: 0, flex: 1, overflowY: "auto" },
-  navLink: { display: "flex", alignItems: "center", padding: "9px 12px", borderRadius: 6, color: "#a1a1aa", textDecoration: "none", fontSize: 13, fontWeight: 600, transition: "all 0.15s ease", position: "relative" },
-  navLinkActive: { backgroundColor: "#18181b", color: "#ffffff", fontWeight: 700, borderLeft: "3px solid #dc2626", boxShadow: "inset 3px 0 0 #dc2626" },
+  navLink: { display: "flex", alignItems: "center", padding: "9px 12px", borderRadius: 6, color: "var(--hagon-text-muted)", textDecoration: "none", fontSize: 13, fontWeight: 600, transition: "all 0.15s ease", position: "relative" },
+  navLinkActive: { backgroundColor: "var(--hagon-surface-1)", color: "var(--hagon-text-pure)", fontWeight: 700, borderLeft: "3px solid var(--hagon-red)", boxShadow: "inset 3px 0 0 var(--hagon-red)" },
   navIcon: { marginRight: 10, flexShrink: 0 },
   navLabel: { flex: 1 },
-  erpButton: { width: "100%", border: 0, background: "transparent", textAlign: "left", cursor: "pointer", fontFamily: "inherit" },
-  erpSubmenu: { display: "flex", flexDirection: "column", gap: 2, margin: "2px 0 6px 18px", paddingLeft: 9, borderLeft: "1px solid #3f3f46" },
-  erpLink: { display: "flex", alignItems: "center", gap: 9, minHeight: 32, padding: "6px 8px", borderRadius: 5, color: "#a1a1aa", textDecoration: "none", fontSize: 11.5, fontWeight: 600 },
-  erpLinkActive: { background: "#27272a", color: "#fafafa" },
+  erpButton: { width: "100%", border: 0, background: "transparent", textAlign: "left", cursor: "pointer", fontFamily: "inherit", color: "var(--hagon-text-main)" },
+  erpSubmenu: { display: "flex", flexDirection: "column", gap: 2, margin: "2px 0 6px 18px", paddingLeft: 9, borderLeft: "1px solid var(--hagon-border)" },
+  erpLink: { display: "flex", alignItems: "center", gap: 9, minHeight: 32, padding: "6px 8px", borderRadius: 5, color: "var(--hagon-text-muted)", textDecoration: "none", fontSize: 11.5, fontWeight: 600 },
+  erpLinkActive: { background: "var(--hagon-surface-2)", color: "var(--hagon-text-pure)" },
   navItemBadge: { fontSize: 9, fontWeight: 800, textTransform: "uppercase", color: "#fff", padding: "2px 5px", borderRadius: 4, letterSpacing: "0.04em", fontFamily: "'JetBrains Mono', monospace" },
-  sidebarFooter: { paddingTop: 12, borderTop: "1px solid #27272a" },
-  quickStatCard: { background: "#18181b", padding: 10, borderRadius: 6, border: "1px solid #27272a" },
-  quickStatLabel: { fontSize: 9.5, color: "#71717a", textTransform: "uppercase", letterSpacing: "0.06em", fontWeight: 700 },
-  quickStatValue: { fontSize: 11.5, fontWeight: 800, color: "#f4f4f5", marginTop: 2, fontFamily: "'JetBrains Mono', monospace" },
-  quickStatSub: { fontSize: 9, color: "#71717a", marginTop: 4, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" },
+  sidebarFooter: { paddingTop: 12, borderTop: "1px solid var(--hagon-border)" },
+  quickStatCard: { background: "var(--hagon-surface-1)", padding: 10, borderRadius: 6, border: "1px solid var(--hagon-border)" },
+  quickStatLabel: { fontSize: 9.5, color: "var(--hagon-text-muted)", textTransform: "uppercase", letterSpacing: "0.06em", fontWeight: 700 },
+  quickStatValue: { fontSize: 11.5, fontWeight: 800, color: "var(--hagon-text-main)", marginTop: 2, fontFamily: "'JetBrains Mono', monospace" },
+  quickStatSub: { fontSize: 9, color: "var(--hagon-text-muted)", marginTop: 4, fontWeight: 700, fontFamily: "'JetBrains Mono', monospace" },
 };

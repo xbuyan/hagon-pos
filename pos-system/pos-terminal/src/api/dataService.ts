@@ -1,4 +1,6 @@
 import { api } from "./client";
+import { isAxiosError } from "axios";
+import { OfflineEngine } from "./offlineEngine";
 import {
   Category,
   CreateGoodsReceivedNote,
@@ -7,8 +9,10 @@ import {
   LocalPurchaseOrder,
   Product,
   PurchaseRequisition,
+  ReorderSuggestionRow,
   RoleInfo,
   Sale,
+  StockMovementRow,
   StockValuationRow,
   Store,
   Supplier,
@@ -24,19 +28,55 @@ const K_CUSTOMERS = "hagon_v2_customers";
 const K_SUPPLIERS = "hagon_v2_suppliers";
 const K_REQS = "hagon_v2_requisitions";
 const K_LPOS = "hagon_v2_lpos";
+const K_QUALITY = "hagon_v2_quality_inspections";
+
+export interface QualityPendingItem {
+  reference: string;
+  source_type: "GRN" | "RETURN";
+  product_id: string;
+  item_name: string;
+  quantity: number;
+  unit: string;
+  details: string;
+}
+
+export interface CreateQualityInspectionInput {
+  reference: string;
+  item_name: string;
+  product_id: string;
+  quantity_inspected: number;
+  status: "pending" | "passed" | "failed" | "rework";
+  findings?: string;
+}
 
 export type CreateLPOInput = {
   pr_id?: string;
+  idempotency_key?: string;
+  device_id?: string;
   supplier_id?: string;
   supplier?: Pick<Supplier, "name" | "contact" | "payment_terms" | "lead_time_days">;
   expected_date: string;
   items: {
     product_id?: string;
     product_name: string;
+    unit?: string;
     quantity_ordered: number;
     unit_cost: number;
   }[];
 };
+
+function isNetworkUnavailable(error: unknown): boolean {
+  if (isAxiosError(error)) return !error.response;
+  return typeof navigator !== "undefined" && !navigator.onLine;
+}
+
+function getCachedUser(): Partial<User> {
+  try {
+    return JSON.parse(localStorage.getItem("pos_user") || "{}") as Partial<User>;
+  } catch {
+    return {};
+  }
+}
 
 function getLocal<T>(key: string, fallback: T): T {
   try {
@@ -205,8 +245,14 @@ export const DataService = {
       if (from) params.from = from;
       if (to) params.to = to;
       const res = await api.get<Sale[]>("/sales", { params, timeout: 3500 });
-      setLocal(K_SALES, res.data);
-      return res.data;
+      const localPending = getLocal<Sale[]>(K_SALES, []).filter((sale) => sale.sync_status === "PENDING" || sale.sync_status === "FAILED" || sale.sync_status === "CONFLICT");
+      const serverTransactions = new Set(res.data.map((sale) => sale.local_transaction_id).filter(Boolean));
+      const merged = [
+        ...localPending.filter((sale) => !sale.local_transaction_id || !serverTransactions.has(sale.local_transaction_id)),
+        ...res.data,
+      ];
+      setLocal(K_SALES, merged);
+      return merged;
     } catch {
       let sales = getLocal<Sale[]>(K_SALES, []);
       if (from) {
@@ -242,11 +288,96 @@ export const DataService = {
     customer_phone?: string;
     notes?: string;
   }): Promise<Sale> {
-    const res = await api.post<Sale>("/sales", saleData);
-    const created = res.data;
-    const local = getLocal<Sale[]>(K_SALES, []);
-    setLocal(K_SALES, [created, ...local]);
-    return created;
+    const localTransactionID = OfflineEngine.generateIdempotencyKey("SALE");
+    const offlineReceiptNo = `OFF-${localTransactionID.slice(-8)}`;
+    const payload = {
+      ...saleData,
+      local_transaction_id: localTransactionID,
+      device_id: OfflineEngine.getDeviceId(),
+      offline_receipt_no: offlineReceiptNo,
+    };
+    try {
+      const res = await api.post<Sale>("/sales", payload);
+      const created = res.data;
+      const local = getLocal<Sale[]>(K_SALES, []);
+      setLocal(K_SALES, [created, ...local]);
+      return created;
+    } catch (error) {
+      if (!isNetworkUnavailable(error)) throw error;
+      if (saleData.payments.some((payment) => payment.method === "mpesa")) {
+        throw new Error("M-Pesa payments require an online confirmation and cannot be invoiced offline.");
+      }
+
+      const products = getLocal<Product[]>(K_PRODUCTS, []);
+      const user = getCachedUser();
+      const items = saleData.items.map((line, index) => {
+        const product = products.find((candidate) => candidate.id === line.product_id && candidate.active);
+        if (!product) throw new Error("This product is not available in the offline catalog.");
+        if (line.quantity <= 0 || product.stock_qty < line.quantity) {
+          throw new Error(`Insufficient cached stock for ${product.name}. Available: ${product.stock_qty} ${product.unit || "pcs"}.`);
+        }
+        const unitPrice = line.unit_price_cents ?? product.price_cents;
+        return {
+          id: `offline-line-${localTransactionID}-${index}`,
+          sale_id: `offline-sale-${localTransactionID}`,
+          product_id: product.id,
+          product_name: product.name,
+          unit: product.unit || "pcs",
+          unit_price_cents: unitPrice,
+          quantity: line.quantity,
+          line_total_cents: unitPrice * line.quantity,
+        };
+      });
+      const subtotal = items.reduce((sum, item) => sum + item.line_total_cents, 0);
+      const discount = saleData.discount_cents ?? 0;
+      if (discount < 0 || discount > subtotal) throw new Error("Discount must be within the offline invoice subtotal.");
+      const total = subtotal - discount;
+      const payments = saleData.payments.map((payment, index) => ({
+        id: `offline-payment-${localTransactionID}-${index}`,
+        method: payment.method as Sale["payment_method"],
+        amount_cents: payment.amount_cents,
+        reference: payment.reference,
+      }));
+      if (payments.reduce((sum, payment) => sum + payment.amount_cents, 0) < total) {
+        throw new Error("Offline invoice payment is less than the amount due.");
+      }
+      const timestamp = new Date().toISOString();
+      const sale: Sale = {
+        id: `offline-sale-${localTransactionID}`,
+        receipt_no: offlineReceiptNo,
+        local_transaction_id: localTransactionID,
+        device_id: OfflineEngine.getDeviceId(),
+        store_id: user.store_id,
+        store_name: user.store_name,
+        cashier_id: user.id || "offline-user",
+        cashier_name: user.name || "Offline cashier",
+        subtotal_cents: subtotal,
+        discount_cents: discount,
+        tax_cents: saleData.tax_cents ?? 0,
+        total_cents: total,
+        payment_method: payments[0].method,
+        amount_tendered_cents: saleData.amount_tendered_cents,
+        change_cents: Math.max(0, (saleData.amount_tendered_cents ?? payments.reduce((sum, payment) => sum + payment.amount_cents, 0)) - total),
+        status: "completed",
+        sync_status: "PENDING",
+        printed: false,
+        created_at: timestamp,
+        items,
+        payments,
+        customer_name: saleData.customer_name,
+        customer_phone: saleData.customer_phone,
+        notes: saleData.notes,
+      };
+
+      await OfflineEngine.enqueue("SALE", sale.id, payload, localTransactionID);
+      const updatedProducts = products.map((product) => {
+        const soldQuantity = items.filter((item) => item.product_id === product.id).reduce((sum, item) => sum + item.quantity, 0);
+        return soldQuantity > 0 ? { ...product, stock_qty: Math.max(0, product.stock_qty - soldQuantity) } : product;
+      });
+      setLocal(K_PRODUCTS, updatedProducts);
+      setLocal(K_SALES, [sale, ...getLocal<Sale[]>(K_SALES, [])]);
+      return sale;
+    }
   },
 
   async voidSale(id: string): Promise<void> {
@@ -344,23 +475,140 @@ export const DataService = {
   },
 
   async getGRNFormOptions(): Promise<{ suppliers: Supplier[]; products: Product[] }> {
-    const [supplierResponse, productResponse] = await Promise.all([
-      api.get<Supplier[]>("/suppliers", { timeout: 5000 }),
-      api.get<Product[]>("/products", { params: { all: "true" }, timeout: 5000 }),
-    ]);
-    setLocal(K_SUPPLIERS, supplierResponse.data);
-    setLocal(K_PRODUCTS, productResponse.data);
-    return { suppliers: supplierResponse.data, products: productResponse.data };
+    try {
+      const [supplierResponse, productResponse] = await Promise.all([
+        api.get<Supplier[]>("/suppliers", { timeout: 5000 }),
+        api.get<Product[]>("/products", { params: { all: "true" }, timeout: 5000 }),
+      ]);
+      setLocal(K_SUPPLIERS, supplierResponse.data);
+      setLocal(K_PRODUCTS, productResponse.data);
+      return { suppliers: supplierResponse.data, products: productResponse.data };
+    } catch {
+      return { suppliers: getLocal<Supplier[]>(K_SUPPLIERS, []), products: getLocal<Product[]>(K_PRODUCTS, []) };
+    }
   },
 
   async getGRNs(): Promise<GoodsReceivedNote[]> {
-    const response = await api.get<GoodsReceivedNote[]>("/grns", { timeout: 8000 });
-    return response.data;
+    try {
+      const response = await api.get<GoodsReceivedNote[]>("/grns", { timeout: 8000 });
+      const localPending = OfflineEngine.getGRNs().filter((grn) => grn.status === "PENDING_SYNC");
+      const serverKeys = new Set(response.data.map((grn) => grn.idempotency_key));
+      const merged = [...localPending.filter((grn) => !serverKeys.has(grn.idempotency_key)), ...response.data];
+      OfflineEngine.cacheGRNs(merged);
+      return merged;
+    } catch {
+      return OfflineEngine.getGRNs();
+    }
   },
 
   async createGRN(payload: CreateGoodsReceivedNote): Promise<GoodsReceivedNote> {
-    const response = await api.post<GoodsReceivedNote>("/grns", payload, { timeout: 15000 });
-    return response.data;
+    try {
+      const response = await api.post<GoodsReceivedNote>("/grns", payload, { timeout: 15000 });
+      return response.data;
+    } catch (error) {
+      if (!isNetworkUnavailable(error)) throw error;
+      const user = getCachedUser();
+      const suppliers = getLocal<Supplier[]>(K_SUPPLIERS, []);
+      const products = getLocal<Product[]>(K_PRODUCTS, []);
+      const supplier = payload.supplier ?? suppliers.find((item) => item.id === payload.supplier_id);
+      const grnID = `offline-grn-${payload.idempotency_key}`;
+      const offlineGRNNumber = `OFF-GRN-${payload.idempotency_key.slice(-8)}`;
+      const items = payload.items.map((item, index) => {
+        const product = item.product_id ? products.find((entry) => entry.id === item.product_id) : undefined;
+        const productName = item.product?.name || product?.name || "Pending catalog product";
+        const productID = item.product_id || `offline-product-${payload.idempotency_key}-${index}`;
+        return {
+          id: `${grnID}-item-${index}`,
+          product_id: productID,
+          product_name: productName,
+          unit: item.product?.unit || product?.unit || "pcs",
+          expected_qty: item.expected_qty,
+          received_qty: item.received_qty,
+          damaged_qty: item.damaged_qty,
+          rejected_qty: item.rejected_qty,
+          free_qty: item.free_qty,
+          quality_released_qty: 0,
+          unit_cost_cents: item.unit_cost_cents,
+          batch_number: item.batch_number,
+          expiry_date: item.expiry_date,
+          line_total_cents: item.received_qty * item.unit_cost_cents,
+        };
+      });
+      const grn: GoodsReceivedNote = {
+        id: grnID,
+        grn_number: offlineGRNNumber,
+        local_transaction_id: payload.idempotency_key,
+        idempotency_key: payload.idempotency_key,
+        device_id: payload.device_id,
+        supplier_id: payload.supplier_id || "offline-supplier",
+        supplier_name: supplier?.name || "Supplier pending sync",
+        po_number: payload.po_number,
+        delivery_note_no: payload.delivery_note_no,
+        supplier_invoice_no: payload.supplier_invoice_no,
+        warehouse_location: payload.warehouse_location,
+        receiving_date: new Date().toISOString(),
+        freight_cents: payload.freight_cents,
+        other_costs_cents: 0,
+        total_value_cents: items.reduce((sum, item) => sum + item.line_total_cents, 0) + payload.freight_cents,
+        status: "PENDING_SYNC",
+        notes: payload.notes,
+        received_by: user.id || "offline-user",
+        received_by_name: user.name || "Offline receiver",
+        created_at: new Date().toISOString(),
+        items,
+      };
+      await OfflineEngine.saveGRN(grn, { ...payload, offline_grn_number: offlineGRNNumber });
+      return grn;
+    }
+  },
+
+  async getQualityInspections(): Promise<Array<Record<string, unknown>>> {
+    try {
+      const response = await api.get<Array<Record<string, unknown>>>("/quality");
+      setLocal(K_QUALITY, response.data);
+      return response.data;
+    } catch {
+      return getLocal<Array<Record<string, unknown>>>(K_QUALITY, []);
+    }
+  },
+
+  async getQualityPending(): Promise<QualityPendingItem[]> {
+    try {
+      const response = await api.get<QualityPendingItem[]>("/quality/pending");
+      return response.data;
+    } catch {
+      const queued = OfflineEngine.getSyncQueue().filter((item) => ["PENDING", "UPLOADING", "FAILED"].includes(item.status));
+      const reserved = new Map<string, number>();
+      queued.filter((item) => item.entity_type === "QUALITY_INSPECTION" && item.payload?.status === "passed").forEach((item) => {
+        const key = `${item.payload.reference}:${item.payload.product_id}`;
+        reserved.set(key, (reserved.get(key) || 0) + Number(item.payload.quantity_inspected || 0));
+      });
+      const pending: QualityPendingItem[] = [];
+      OfflineEngine.getGRNs().filter((grn) => grn.status === "PENDING_SYNC" || grn.status === "PENDING_INSPECTION").forEach((grn) => {
+        grn.items.forEach((line) => {
+          const key = `${grn.grn_number}:${line.product_id}`;
+          const available = line.received_qty - line.damaged_qty - line.rejected_qty + line.free_qty - (line.quality_released_qty || 0) - (reserved.get(key) || 0);
+          if (available > 0) pending.push({ reference: grn.grn_number, source_type: "GRN", product_id: line.product_id, item_name: line.product_name, quantity: available, unit: line.unit || "pcs", details: "Received; held locally pending quality inspection" });
+        });
+      });
+      return pending;
+    }
+  },
+
+  async createQualityInspection(input: CreateQualityInspectionInput): Promise<Record<string, unknown>> {
+    const payload = { ...input, idempotency_key: OfflineEngine.generateIdempotencyKey("QUALITY"), device_id: OfflineEngine.getDeviceId() };
+    try {
+      const response = await api.post<Record<string, unknown>>("/quality", payload);
+      const current = getLocal<Array<Record<string, unknown>>>(K_QUALITY, []);
+      setLocal(K_QUALITY, [response.data, ...current]);
+      return response.data;
+    } catch (error) {
+      if (!isNetworkUnavailable(error)) throw error;
+      const localInspection = { ...payload, id: `offline-quality-${payload.idempotency_key}`, inspector: getCachedUser().name || "Offline inspector", inspected_at: new Date().toISOString(), quantity_released: 0, sync_status: "PENDING" };
+      await OfflineEngine.enqueue("QUALITY_INSPECTION", String(localInspection.id), payload, payload.idempotency_key);
+      setLocal(K_QUALITY, [localInspection, ...getLocal<Array<Record<string, unknown>>>(K_QUALITY, [])]);
+      return localInspection;
+    }
   },
 
   async createSupplier(data: Omit<Supplier, "id">): Promise<Supplier> {
@@ -390,22 +638,72 @@ export const DataService = {
   async getLPOs(): Promise<LocalPurchaseOrder[]> {
     try {
       const res = await api.get<LocalPurchaseOrder[]>("/lpos", { timeout: 3500 });
-      setLocal(K_LPOS, res.data);
-      return res.data;
+      const queuedIds = new Set(OfflineEngine.getSyncQueue()
+        .filter((item) => item.entity_type === "LPO_CREATE" && item.status !== "SYNCED")
+        .map((item) => item.entity_id));
+      const localPending = getLocal<LocalPurchaseOrder[]>(K_LPOS, []).filter((lpo) => queuedIds.has(lpo.id));
+      const serverIds = new Set(res.data.map((lpo) => lpo.id));
+      const merged = [...localPending.filter((lpo) => !serverIds.has(lpo.id)), ...res.data];
+      setLocal(K_LPOS, merged);
+      return merged;
     } catch {
       return getLocal<LocalPurchaseOrder[]>(K_LPOS, []);
     }
   },
 
   async createLPO(data: CreateLPOInput): Promise<LocalPurchaseOrder> {
-    const res = await api.post<LocalPurchaseOrder>("/lpos", data);
-    const local = getLocal<LocalPurchaseOrder[]>(K_LPOS, []);
-    setLocal(K_LPOS, [res.data, ...local]);
-    return res.data;
+    const key = data.idempotency_key || OfflineEngine.generateIdempotencyKey("LPO");
+    const offlineLpoNumber = `OFF-${key.slice(-8)}`;
+    const payload = { ...data, idempotency_key: key, device_id: data.device_id || OfflineEngine.getDeviceId(), offline_lpo_number: offlineLpoNumber };
+    try {
+      const res = await api.post<LocalPurchaseOrder>("/lpos", payload);
+      const local = getLocal<LocalPurchaseOrder[]>(K_LPOS, []);
+      setLocal(K_LPOS, [res.data, ...local.filter((lpo) => lpo.id !== res.data.id)]);
+      return res.data;
+    } catch (error) {
+      if (!isNetworkUnavailable(error)) throw error;
+      const user = getCachedUser();
+      const supplier = payload.supplier ?? getLocal<Supplier[]>(K_SUPPLIERS, []).find((item) => item.id === payload.supplier_id);
+      const localId = `offline-lpo-${key}`;
+      const createdAt = new Date().toISOString();
+      const lpo: LocalPurchaseOrder = {
+        id: localId,
+        pr_id: payload.pr_id,
+        supplier_id: payload.supplier_id || "offline-supplier",
+        supplier_name: supplier?.name || "Supplier pending sync",
+        status: "draft",
+        expected_date: payload.expected_date,
+        total_amount: payload.items.reduce((sum, item) => sum + item.unit_cost * item.quantity_ordered, 0),
+        created_by: user.id || "offline-user",
+        created_by_name: user.name || "Offline user",
+        lpo_number: offlineLpoNumber,
+        created_at: createdAt,
+        items: payload.items.map((item, index) => ({
+          id: `offline-lpo-item-${key}-${index}`,
+          lpo_id: localId,
+          product_id: item.product_id,
+          product_name: item.product_name,
+          unit: item.unit || "pcs",
+          quantity_ordered: item.quantity_ordered,
+          quantity_received: 0,
+          unit_cost: item.unit_cost,
+          line_total: item.unit_cost * item.quantity_ordered,
+        })),
+      };
+      await OfflineEngine.enqueue("LPO_CREATE", localId, payload, key);
+      setLocal(K_LPOS, [lpo, ...getLocal<LocalPurchaseOrder[]>(K_LPOS, [])]);
+      return lpo;
+    }
   },
 
   async sendLPO(lpoId: string): Promise<void> {
-    await api.post(`/lpos/${lpoId}/send`);
+    try {
+      if (lpoId.startsWith("offline-lpo-")) throw new Error("Offline LPO send queued locally.");
+      await api.post(`/lpos/${encodeURIComponent(lpoId)}/send`);
+    } catch (error) {
+      if (!lpoId.startsWith("offline-lpo-") && !isNetworkUnavailable(error)) throw error;
+      await OfflineEngine.enqueue("LPO_SEND", lpoId, { local_lpo_id: lpoId });
+    }
     const lpos = getLocal<LocalPurchaseOrder[]>(K_LPOS, []);
     setLocal(K_LPOS, lpos.map((lpo) =>
       lpo.id === lpoId ? { ...lpo, status: "sent" } : lpo
@@ -416,8 +714,22 @@ export const DataService = {
     lpoId: string,
     items: { lpo_item_id?: string; product_id?: string; received_quantity: number }[],
   ): Promise<void> {
-    await api.post(`/lpos/${lpoId}/receive`, { items });
     const lpos = getLocal<LocalPurchaseOrder[]>(K_LPOS, []);
+    const receiptPayload = {
+      items,
+      idempotency_key: OfflineEngine.generateIdempotencyKey("LPO_RECEIVE"),
+      device_id: OfflineEngine.getDeviceId(),
+    };
+    if (lpoId.startsWith("offline-lpo-")) {
+      await OfflineEngine.enqueue("LPO_RECEIVE", lpoId, receiptPayload, receiptPayload.idempotency_key);
+    } else {
+      try {
+        await api.post(`/lpos/${encodeURIComponent(lpoId)}/receive`, receiptPayload);
+      } catch (error) {
+        if (!isNetworkUnavailable(error)) throw error;
+        await OfflineEngine.enqueue("LPO_RECEIVE", lpoId, receiptPayload, receiptPayload.idempotency_key);
+      }
+    }
     const updated = lpos.map((lpo) => {
       if (lpo.id !== lpoId) return lpo;
       const updatedItems = lpo.items.map((line) => {
@@ -438,19 +750,6 @@ export const DataService = {
       };
     });
     setLocal(K_LPOS, updated);
-
-    const products = getLocal<Product[]>(K_PRODUCTS, []);
-    const updatedProducts = products.map((p) => {
-      const receivedQuantity = items
-        .filter((item) => item.product_id === p.id)
-        .reduce((total, item) => total + item.received_quantity, 0);
-      if (receivedQuantity > 0) {
-        validateStockAddition(p, receivedQuantity);
-        return { ...p, stock_qty: p.stock_qty + receivedQuantity, quality_status: "passed" };
-      }
-      return p;
-    });
-    setLocal(K_PRODUCTS, updatedProducts);
   },
 
   // --------------------------------------------------------------------------
@@ -479,6 +778,27 @@ export const DataService = {
         valuation_cents: val.valuation,
         total_quantity: val.count,
       }));
+    }
+  },
+
+  async getStockMovements(limit = 20): Promise<StockMovementRow[]> {
+    try {
+      const res = await api.get<StockMovementRow[]>("/reports/stock-movements", {
+        params: { limit },
+        timeout: 3500,
+      });
+      return res.data;
+    } catch {
+      return [];
+    }
+  },
+
+  async getReorderSuggestions(): Promise<ReorderSuggestionRow[]> {
+    try {
+      const res = await api.get<ReorderSuggestionRow[]>("/reports/reorder-suggestions", { timeout: 3500 });
+      return res.data;
+    } catch {
+      return [];
     }
   },
 };

@@ -427,7 +427,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
   },
   saveBtn: {
-    backgroundColor: "#2563eb",
+    backgroundColor: "#dc2626",
     color: "#fff",
     fontWeight: 600,
     padding: "10px 20px",

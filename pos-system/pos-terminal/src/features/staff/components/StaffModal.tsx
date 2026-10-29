@@ -66,7 +66,7 @@ export default function StaffModal({ roles, stores, onClose, onSave }: Props) {
       <div style={styles.modalBox}>
         <div style={styles.header}>
           <div style={styles.headerLeft}>
-            <UserPlus size={18} color="#3b82f6" />
+            <UserPlus size={18} color="#dc2626" />
             <div>
               <h2 style={styles.title}>New Staff Account</h2>
               <div style={styles.subtitle}>Create staff accounts and assign store or quality roles</div>
@@ -276,7 +276,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
   },
   submitBtn: {
-    backgroundColor: "#2563eb",
+    backgroundColor: "#dc2626",
     color: "#fff",
     fontWeight: 600,
     padding: "10px 20px",
