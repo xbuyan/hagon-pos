@@ -31,7 +31,7 @@ func TestSQLiteConnectAndMigrations(t *testing.T) {
 	if err := database.QueryRow(context.Background(), `SELECT COUNT(*) FROM roles`).Scan(&roleCount); err != nil {
 		t.Fatalf("count roles: %v", err)
 	}
-	if storeCount != 1 || roleCount != 6 {
+	if storeCount != 1 || roleCount != 7 {
 		t.Fatalf("unexpected seeded lookup rows: stores=%d roles=%d", storeCount, roleCount)
 	}
 

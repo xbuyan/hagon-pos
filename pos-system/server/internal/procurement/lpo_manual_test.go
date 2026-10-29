@@ -69,6 +69,121 @@ func TestCreateLPOWithManualSupplierPersistsSupplierAndOrderTogether(t *testing.
 	}
 }
 
+func TestCreateLPORequiresApprovedRequisition(t *testing.T) {
+	database := newManualLPOTestDB(t)
+	ctx := context.Background()
+	var storeID string
+	if err := database.QueryRow(ctx, `SELECT id FROM stores LIMIT 1`).Scan(&storeID); err != nil {
+		t.Fatalf("load store: %v", err)
+	}
+	var userID, supplierID, requisitionID string
+	if err := database.QueryRow(ctx, `
+		INSERT INTO users (name, email, password_hash, role, role_id, store_id)
+		VALUES ('Procurement User', 'procurement-approval@example.test', 'hash', 'admin',
+			(SELECT id FROM roles WHERE name = 'admin'), ?1)
+		RETURNING id`, storeID).Scan(&userID); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	if err := database.QueryRow(ctx, `INSERT INTO suppliers (name) VALUES ('Approval Supplier') RETURNING id`).Scan(&supplierID); err != nil {
+		t.Fatalf("create supplier: %v", err)
+	}
+	if err := database.QueryRow(ctx, `
+		INSERT INTO purchase_requisitions (requested_by, store_id, status, notes)
+		VALUES (?1, ?2, 'pending_approval', 'automated low-stock test')
+		RETURNING id`, userID, storeID).Scan(&requisitionID); err != nil {
+		t.Fatalf("create pending requisition: %v", err)
+	}
+
+	gin.SetMode(gin.TestMode)
+	handler := &LPOHandler{DB: database}
+	body := `{"pr_id":"` + requisitionID + `","supplier_id":"` + supplierID + `","expected_date":"2026-10-30","items":[{"product_name":"Test item","quantity_ordered":1,"unit_cost":100}]}`
+	response := httptest.NewRecorder()
+	requestContext, _ := gin.CreateTestContext(response)
+	requestContext.Request = httptest.NewRequest(http.MethodPost, "/api/lpos", strings.NewReader(body))
+	requestContext.Set("user_id", userID)
+	handler.Create(requestContext)
+	if response.Code != http.StatusConflict {
+		t.Fatalf("create LPO status=%d body=%s; want %d", response.Code, response.Body.String(), http.StatusConflict)
+	}
+
+	var orderCount int
+	if err := database.QueryRow(ctx, `SELECT COUNT(*) FROM local_purchase_orders`).Scan(&orderCount); err != nil {
+		t.Fatalf("count LPOs: %v", err)
+	}
+	if orderCount != 0 {
+		t.Fatalf("unapproved requisition created %d LPOs; want 0", orderCount)
+	}
+}
+
+func TestCreateLPOFromApprovedRequisitionConvertsRequisition(t *testing.T) {
+	database := newManualLPOTestDB(t)
+	ctx := context.Background()
+	var storeID string
+	if err := database.QueryRow(ctx, `SELECT id FROM stores LIMIT 1`).Scan(&storeID); err != nil {
+		t.Fatalf("load store: %v", err)
+	}
+	var userID, supplierID, productID, requisitionID string
+	if err := database.QueryRow(ctx, `
+		INSERT INTO users (name, email, password_hash, role, role_id, store_id)
+		VALUES ('Procurement User', 'approved-requisition@example.test', 'hash', 'admin',
+			(SELECT id FROM roles WHERE name = 'admin'), ?1)
+		RETURNING id`, storeID).Scan(&userID); err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	if err := database.QueryRow(ctx, `INSERT INTO suppliers (name) VALUES ('Approved Supplier') RETURNING id`).Scan(&supplierID); err != nil {
+		t.Fatalf("create supplier: %v", err)
+	}
+	if err := database.QueryRow(ctx, `
+		INSERT INTO products (sku, name, price_cents, cost_cents, stock_qty)
+		VALUES ('APPROVED-001', 'Approved Product', 1000, 250, 0)
+		RETURNING id`).Scan(&productID); err != nil {
+		t.Fatalf("create product: %v", err)
+	}
+	if err := database.QueryRow(ctx, `
+		INSERT INTO purchase_requisitions (requested_by, store_id, status, notes)
+		VALUES (?1, ?2, 'approved', 'approved low-stock test')
+		RETURNING id`, userID, storeID).Scan(&requisitionID); err != nil {
+		t.Fatalf("create approved requisition: %v", err)
+	}
+	if _, err := database.Exec(ctx, `
+		INSERT INTO purchase_requisition_items (pr_id, product_id, quantity_requested, estimated_unit_cost)
+		VALUES (?1, ?2, 3, 250)`, requisitionID, productID); err != nil {
+		t.Fatalf("create requisition item: %v", err)
+	}
+
+	gin.SetMode(gin.TestMode)
+	handler := &LPOHandler{DB: database}
+	body := `{"pr_id":"` + requisitionID + `","supplier_id":"` + supplierID + `","expected_date":"2026-10-30","items":[{"product_id":"` + productID + `","quantity_ordered":3,"unit_cost":250}]}`
+	response := httptest.NewRecorder()
+	requestContext, _ := gin.CreateTestContext(response)
+	requestContext.Request = httptest.NewRequest(http.MethodPost, "/api/lpos", strings.NewReader(body))
+	requestContext.Set("user_id", userID)
+	handler.Create(requestContext)
+	if response.Code != http.StatusCreated {
+		t.Fatalf("create LPO status=%d body=%s; want %d", response.Code, response.Body.String(), http.StatusCreated)
+	}
+
+	var requisitionStatus string
+	if err := database.QueryRow(ctx, `SELECT status FROM purchase_requisitions WHERE id = ?1`, requisitionID).Scan(&requisitionStatus); err != nil {
+		t.Fatalf("read requisition status: %v", err)
+	}
+	if requisitionStatus != "converted_to_lpo" {
+		t.Fatalf("requisition status=%q; want converted_to_lpo", requisitionStatus)
+	}
+
+	var quantity int
+	var unitCost int64
+	if err := database.QueryRow(ctx, `
+		SELECT quantity_ordered, unit_cost FROM lpo_items
+		WHERE lpo_id = (SELECT id FROM local_purchase_orders WHERE pr_id = ?1)`, requisitionID).
+		Scan(&quantity, &unitCost); err != nil {
+		t.Fatalf("read created LPO item: %v", err)
+	}
+	if quantity != 3 || unitCost != 250 {
+		t.Fatalf("LPO item quantity=%d unit_cost=%d; want 3 and 250", quantity, unitCost)
+	}
+}
+
 func TestManualLPOItemsCanBePartiallyReceivedWithoutChangingStock(t *testing.T) {
 	database := newManualLPOTestDB(t)
 	ctx := context.Background()

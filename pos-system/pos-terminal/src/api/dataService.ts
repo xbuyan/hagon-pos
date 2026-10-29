@@ -628,6 +628,15 @@ export const DataService = {
     }
   },
 
+  async getRequisition(id: string): Promise<PurchaseRequisition> {
+    const res = await api.get<PurchaseRequisition>(`/requisitions/${encodeURIComponent(id)}`);
+    return res.data;
+  },
+
+  async transitionRequisition(id: string, action: "approve" | "reject"): Promise<void> {
+    await api.post(`/requisitions/${encodeURIComponent(id)}/${action}`);
+  },
+
   async createRequisition(req: any): Promise<PurchaseRequisition> {
     const res = await api.post<PurchaseRequisition>("/requisitions", req);
     const local = getLocal<PurchaseRequisition[]>(K_REQS, []);

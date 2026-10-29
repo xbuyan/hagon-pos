@@ -306,95 +306,125 @@ func (h *RequisitionHandler) TransitionWorkflow(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": nextStatus})
 }
 
-// AutoDraftLowStock checks products below reorder levels and drafts requisitions
-func (h *RequisitionHandler) AutoDraftLowStock(ctx context.Context, adminUserID string) error {
-	// Find store to draft for
-	var storeID string
-	err := h.DB.QueryRow(ctx, `SELECT id FROM stores LIMIT 1`).Scan(&storeID)
+// AutoSubmitLowStock submits one approval-ready requisition per store for products below reorder levels.
+func (h *RequisitionHandler) AutoSubmitLowStock(ctx context.Context, adminUserID string) error {
+	stores, err := h.DB.Query(ctx, `SELECT id FROM stores ORDER BY created_at, id`)
 	if err != nil {
 		return err
 	}
-
-	rows, err := h.DB.Query(ctx, `
-		SELECT p.id, p.name, p.cost_cents, COALESCE(sl.quantity_on_hand, 0) as qty, p.reorder_level
-		FROM products p
-		LEFT JOIN stock_levels sl ON p.id = sl.product_id AND sl.warehouse_id = ?1
-		WHERE p.active = TRUE AND COALESCE(sl.quantity_on_hand, 0) <= p.reorder_level
-		AND p.id NOT IN (
-			SELECT pri.product_id
-			FROM purchase_requisitions pr
-			JOIN purchase_requisition_items pri ON pr.id = pri.pr_id
-			WHERE pr.status IN ('draft', 'pending_approval')
-		)
-	`, storeID)
-	if err != nil {
+	var storeIDs []string
+	for stores.Next() {
+		var storeID string
+		if err := stores.Scan(&storeID); err != nil {
+			stores.Close()
+			return err
+		}
+		storeIDs = append(storeIDs, storeID)
+	}
+	if err := stores.Err(); err != nil {
+		stores.Close()
 		return err
 	}
-	defer rows.Close()
+	if err := stores.Close(); err != nil {
+		return err
+	}
 
 	type draftItem struct {
 		productID         string
 		qtyNeeded         int
 		estimatedUnitCost int64
 	}
-	var items []draftItem
-	for rows.Next() {
-		var id, name string
-		var cost int64
-		var qty, reorder int
-		if err := rows.Scan(&id, &name, &cost, &qty, &reorder); err != nil {
-			return err
-		}
-		// Suggested quantity: reorder level * 2 + 5 (or reorder - qty + 10)
-		suggestedQty := reorder*2 - qty
-		if suggestedQty <= 0 {
-			suggestedQty = 5
-		}
-		items = append(items, draftItem{productID: id, qtyNeeded: suggestedQty, estimatedUnitCost: cost})
-	}
-
-	if len(items) == 0 {
-		return nil
-	}
-
-	// Create draft PR
-	tx, err := h.DB.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-
-	var prID string
-	err = tx.QueryRow(ctx, `
-		INSERT INTO purchase_requisitions (requested_by, store_id, status, notes)
-		VALUES (?1, ?2, 'draft', 'Auto-generated for low-stock products')
-		RETURNING id`,
-		adminUserID, storeID,
-	).Scan(&prID)
-	if err != nil {
-		return err
-	}
-
-	for _, it := range items {
-		_, err = tx.Exec(ctx, `
-			INSERT INTO purchase_requisition_items (pr_id, product_id, quantity_requested, estimated_unit_cost)
-			VALUES (?1, ?2, ?3, ?4)`,
-			prID, it.productID, it.qtyNeeded, it.estimatedUnitCost)
+	for _, storeID := range storeIDs {
+		rows, err := h.DB.Query(ctx, `
+			SELECT p.id, p.cost_cents, COALESCE(sl.quantity_on_hand, 0), p.reorder_level
+			FROM products p
+			LEFT JOIN stock_levels sl ON p.id = sl.product_id AND sl.warehouse_id = ?1
+			WHERE p.active = TRUE AND COALESCE(sl.quantity_on_hand, 0) <= p.reorder_level
+			AND NOT EXISTS (
+				SELECT 1
+				FROM purchase_requisitions pr
+				JOIN purchase_requisition_items pri ON pr.id = pri.pr_id
+				WHERE pr.store_id = ?1
+				AND (
+					pr.status != 'converted_to_lpo'
+					OR EXISTS (
+						SELECT 1 FROM local_purchase_orders lpo
+						WHERE lpo.pr_id = pr.id
+						AND lpo.status IN ('draft', 'sent', 'partially_received')
+					)
+				)
+				AND pri.product_id = p.id
+			)
+		`, storeID)
 		if err != nil {
 			return err
 		}
-	}
+		var items []draftItem
+		for rows.Next() {
+			var id string
+			var cost int64
+			var qty, reorder int
+			if err := rows.Scan(&id, &cost, &qty, &reorder); err != nil {
+				rows.Close()
+				return err
+			}
+			suggestedQty := reorder*2 - qty
+			if suggestedQty <= 0 {
+				suggestedQty = 5
+			}
+			items = append(items, draftItem{productID: id, qtyNeeded: suggestedQty, estimatedUnitCost: cost})
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
 
-	audit.LogAuditTx(ctx, tx, adminUserID, "auto_draft", "purchase_requisition", prID, map[string]interface{}{"status": "draft", "item_count": len(items)})
+		if len(items) == 0 {
+			continue
+		}
 
-	if err := tx.Commit(ctx); err != nil {
-		return err
-	}
-	if err := notifications.NotifyRoles(ctx, h.DB, []string{"admin", "manager", "procurement"},
-		notifications.LowStock, "Low stock detected",
-		fmt.Sprintf("%d product(s) reached their reorder level; a draft requisition was created.", len(items)),
-		"/stock"); err != nil {
-		log.Printf("notify low-stock requisition %s: %v", prID, err)
+		tx, err := h.DB.Begin(ctx)
+		if err != nil {
+			return err
+		}
+
+		var prID string
+		err = tx.QueryRow(ctx, `
+			INSERT INTO purchase_requisitions (requested_by, store_id, status, notes)
+			VALUES (?1, ?2, 'pending_approval', 'Auto-submitted for approval due to low stock')
+			RETURNING id`,
+			adminUserID, storeID,
+		).Scan(&prID)
+		if err != nil {
+			_ = tx.Rollback(ctx)
+			return err
+		}
+
+		for _, it := range items {
+			_, err = tx.Exec(ctx, `
+				INSERT INTO purchase_requisition_items (pr_id, product_id, quantity_requested, estimated_unit_cost)
+				VALUES (?1, ?2, ?3, ?4)`,
+				prID, it.productID, it.qtyNeeded, it.estimatedUnitCost)
+			if err != nil {
+				_ = tx.Rollback(ctx)
+				return err
+			}
+		}
+
+		audit.LogAuditTx(ctx, tx, adminUserID, "auto_submit", "purchase_requisition", prID, map[string]interface{}{"status": "pending_approval", "item_count": len(items), "store_id": storeID})
+
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+		if err := notifications.NotifyRoles(ctx, h.DB, []string{"admin", "manager", "procurement"},
+			notifications.PurchaseApproval, "Low-stock order needs approval",
+			fmt.Sprintf("Requisition %s for %d product(s) at store %s was automatically submitted for approval.", prID, len(items), storeID),
+			"/procurement"); err != nil {
+			log.Printf("notify low-stock requisition %s: %v", prID, err)
+		}
 	}
 	return nil
 }

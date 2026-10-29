@@ -44,6 +44,7 @@ export interface ERPModule {
 }
 
 const managers: Role[] = ["admin", "manager"];
+const financeRoles: Role[] = ["admin", "manager", "accountant"];
 
 export const erpModules: ERPModule[] = [
   {
@@ -53,7 +54,7 @@ export const erpModules: ERPModule[] = [
     key: "maintenance", label: "Maintenance", description: "Equipment register, preventive schedules, corrective work, parts and downtime.", endpoint: "/maintenance", icon: Wrench, roles: ["admin", "manager", "procurement"], fields: [], columns: [],
   },
   {
-    key: "accounting", label: "Accounting", description: "Journal entries and posted financial records.", endpoint: "/accounting", icon: FileText, roles: managers,
+    key: "accounting", label: "Accounting", description: "Journal entries and posted financial records.", endpoint: "/accounting", icon: FileText, roles: financeRoles,
     fields: [
       { name: "reference", label: "Reference", required: true },
       { name: "entry_type", label: "Entry type", required: true, defaultValue: "journal" },
@@ -85,7 +86,7 @@ export const erpModules: ERPModule[] = [
     columns: ["name", "location", "manager", "created_at"],
   },
   {
-    key: "budgeting", label: "Budgets", description: "Set budget allocations by category and period.", endpoint: "/budgets", icon: BadgeDollarSign, roles: managers,
+    key: "budgeting", label: "Budgets", description: "Set budget allocations by category and period.", endpoint: "/budgets", icon: BadgeDollarSign, roles: financeRoles,
     fields: [
       { name: "name", label: "Budget name", required: true }, { name: "category", label: "Category", defaultValue: "operations" },
       { name: "allocated_cents", label: "Allocation (cents)", type: "number", required: true }, { name: "period", label: "Period", required: true },
@@ -100,7 +101,7 @@ export const erpModules: ERPModule[] = [
     ], columns: ["name", "company", "phone", "email", "stage", "value_cents"],
   },
   {
-    key: "expenses", label: "Expenses", description: "Register recurring and one-off operating expenses by category and approval status.", endpoint: "/expenses", icon: HandCoins, roles: managers,
+    key: "expenses", label: "Expenses", description: "Register recurring and one-off operating expenses by category and approval status.", endpoint: "/expenses", icon: HandCoins, roles: financeRoles,
     fields: [
       { name: "category", label: "Category", required: true, type: "select", defaultValue: "salaries", options: ["salaries", "power", "water", "machinery_maintenance", "packaging", "other"].map((value) => ({ value, label: value.replace(/_/g, " ") })) },
       { name: "vendor", label: "Vendor / payee", required: true },
@@ -111,7 +112,7 @@ export const erpModules: ERPModule[] = [
     ], columns: ["category", "vendor", "amount_cents", "frequency", "status", "notes", "created_at"],
   },
   {
-    key: "finance", label: "Finance", description: "Record period revenue, expenses and calculated profit summaries.", endpoint: "/finance", icon: Landmark, roles: managers,
+    key: "finance", label: "Finance", description: "Record period revenue, expenses and calculated profit summaries.", endpoint: "/finance", icon: Landmark, roles: financeRoles,
     fields: [
       { name: "name", label: "Summary name", required: true }, { name: "period", label: "Period", required: true },
       { name: "revenue_cents", label: "Revenue (cents)", type: "number" }, { name: "expense_cents", label: "Expenses (cents)", type: "number" },

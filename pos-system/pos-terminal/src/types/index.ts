@@ -368,7 +368,7 @@ export interface PurchaseRequisition {
   requested_by_name: string;
   store_id: string;
   store_name: string;
-  status: "pending" | "approved" | "rejected";
+  status: "draft" | "pending_approval" | "approved" | "converted_to_lpo" | "rejected";
   notes?: string;
   created_at: string;
   items: PurchaseRequisitionItem[];

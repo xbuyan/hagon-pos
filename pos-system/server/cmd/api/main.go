@@ -33,7 +33,7 @@ func main() {
 	// Initialize Redis / in-memory cache
 	cache.InitCache()
 
-	// Launch scheduled goroutine for low stock checks & auto requisition drafting
+	// Launch scheduled low-stock checks that submit requisitions for approval.
 	reqHandler := &procurement.RequisitionHandler{DB: pool}
 	go func() {
 		// Wait a bit on startup
@@ -41,7 +41,7 @@ func main() {
 		for {
 			log.Println("running background low-stock auto-requisition scan...")
 
-			// Find admin user ID to associate with auto-draft requisitions
+			// Find an admin user to attribute automated requisitions to.
 			var adminUserID string
 			err := pool.QueryRow(context.Background(), `
 				SELECT u.id FROM users u 
@@ -49,9 +49,9 @@ func main() {
 				WHERE r.name = 'admin' LIMIT 1`).Scan(&adminUserID)
 
 			if err == nil && adminUserID != "" {
-				err = reqHandler.AutoDraftLowStock(context.Background(), adminUserID)
+				err = reqHandler.AutoSubmitLowStock(context.Background(), adminUserID)
 				if err != nil {
-					log.Printf("error in background auto-draft requisition: %v", err)
+					log.Printf("error in background low-stock requisition submission: %v", err)
 				} else {
 					log.Println("background low-stock scan complete.")
 				}

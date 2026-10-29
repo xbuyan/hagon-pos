@@ -105,6 +105,77 @@ func (h *LPOHandler) Create(c *gin.Context) {
 			return
 		}
 	}
+	var approvedRequisitionItems map[string]struct {
+		quantity int
+		unitCost int64
+	}
+	if req.PRID != nil && *req.PRID != "" {
+		var requisitionStatus string
+		err := tx.QueryRow(ctx, `SELECT status FROM purchase_requisitions WHERE id = ?1`, *req.PRID).Scan(&requisitionStatus)
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusNotFound, gin.H{"error": "purchase requisition not found"})
+			return
+		}
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not verify purchase requisition"})
+			return
+		}
+		if requisitionStatus != "approved" {
+			c.JSON(http.StatusConflict, gin.H{"error": "purchase requisition must be approved before creating an LPO"})
+			return
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT product_id, quantity_requested, estimated_unit_cost
+			FROM purchase_requisition_items WHERE pr_id = ?1`, *req.PRID)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not load approved requisition items"})
+			return
+		}
+		approvedRequisitionItems = make(map[string]struct {
+			quantity int
+			unitCost int64
+		})
+		for rows.Next() {
+			var productID string
+			var item struct {
+				quantity int
+				unitCost int64
+			}
+			if err := rows.Scan(&productID, &item.quantity, &item.unitCost); err != nil {
+				rows.Close()
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "could not read approved requisition items"})
+				return
+			}
+			approvedRequisitionItems[productID] = item
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not read approved requisition items"})
+			return
+		}
+		if err := rows.Close(); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not close approved requisition items"})
+			return
+		}
+		if len(approvedRequisitionItems) == 0 || len(req.Items) != len(approvedRequisitionItems) {
+			c.JSON(http.StatusConflict, gin.H{"error": "LPO items must match the approved requisition"})
+			return
+		}
+		seenProducts := make(map[string]struct{}, len(req.Items))
+		for _, item := range req.Items {
+			approved, exists := approvedRequisitionItems[item.ProductID]
+			if !exists || item.ProductID == "" || item.UnitCost == nil || item.QuantityOrdered != approved.quantity ||
+				*item.UnitCost > approved.unitCost {
+				c.JSON(http.StatusConflict, gin.H{"error": "LPO items must match the approved requisition quantities and estimated costs"})
+				return
+			}
+			if _, duplicate := seenProducts[item.ProductID]; duplicate {
+				c.JSON(http.StatusConflict, gin.H{"error": "an approved requisition product can only appear once in the LPO"})
+				return
+			}
+			seenProducts[item.ProductID] = struct{}{}
+		}
+	}
 
 	// Generate sequential LPO number: LPO-YYYY-NNNN
 	var seq int
@@ -192,9 +263,15 @@ func (h *LPOHandler) Create(c *gin.Context) {
 
 	// Update PR if provided
 	if req.PRID != nil && *req.PRID != "" {
-		_, err = tx.Exec(ctx, `UPDATE purchase_requisitions SET status = 'converted_to_lpo' WHERE id = ?1`, *req.PRID)
+		result, updateErr := tx.Exec(ctx, `UPDATE purchase_requisitions SET status = 'converted_to_lpo' WHERE id = ?1 AND status = 'approved'`, *req.PRID)
+		err = updateErr
 		if err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		affected := result.RowsAffected()
+		if affected != 1 {
+			c.JSON(http.StatusConflict, gin.H{"error": "purchase requisition must be approved before creating an LPO"})
 			return
 		}
 	}
