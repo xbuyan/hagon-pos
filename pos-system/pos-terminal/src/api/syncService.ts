@@ -21,7 +21,7 @@ async function runSync(retryFailed: boolean): Promise<SyncSummary> {
   if (typeof navigator !== "undefined" && !navigator.onLine) return summary;
 
   const queue = (await OfflineEngine.getSyncQueueDurable())
-    .filter((item) => item.status === "PENDING" || (retryFailed && item.status === "FAILED"))
+    .filter((item) => item.status === "PENDING" || item.status === "UPLOADING" || (retryFailed && item.status === "FAILED"))
     .sort((left, right) => left.created_at.localeCompare(right.created_at) || (left.sequence ?? 0) - (right.sequence ?? 0));
 
   for (const item of queue) {

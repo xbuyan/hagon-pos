@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"sort"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"pos-server/internal/audit"
@@ -15,6 +17,14 @@ import (
 
 type RequisitionHandler struct {
 	DB *db.DB
+}
+
+type lowStockItem struct {
+	productID  string
+	supplierID string
+	stockQty   int
+	unitCost   int64
+	leadDays   int
 }
 
 type prItemInput struct {
@@ -306,7 +316,7 @@ func (h *RequisitionHandler) TransitionWorkflow(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"status": nextStatus})
 }
 
-// AutoSubmitLowStock submits one approval-ready requisition per store for products below reorder levels.
+// AutoSubmitLowStock records supplier orders for mapped products below 50 kg.
 func (h *RequisitionHandler) AutoSubmitLowStock(ctx context.Context, adminUserID string) error {
 	stores, err := h.DB.Query(ctx, `SELECT id FROM stores ORDER BY created_at, id`)
 	if err != nil {
@@ -329,17 +339,15 @@ func (h *RequisitionHandler) AutoSubmitLowStock(ctx context.Context, adminUserID
 		return err
 	}
 
-	type draftItem struct {
-		productID         string
-		qtyNeeded         int
-		estimatedUnitCost int64
-	}
 	for _, storeID := range storeIDs {
 		rows, err := h.DB.Query(ctx, `
-			SELECT p.id, p.cost_cents, COALESCE(sl.quantity_on_hand, 0), p.reorder_level
+			SELECT p.id, COALESCE(p.supplier_id, ''), COALESCE(sl.quantity_on_hand, p.stock_qty, 0),
+				p.cost_cents, COALESCE(sup.lead_time_days, 0)
 			FROM products p
 			LEFT JOIN stock_levels sl ON p.id = sl.product_id AND sl.warehouse_id = ?1
-			WHERE p.active = TRUE AND COALESCE(sl.quantity_on_hand, 0) <= p.reorder_level
+			LEFT JOIN suppliers sup ON p.supplier_id = sup.id
+			WHERE p.active = TRUE AND LOWER(TRIM(p.unit)) = 'kg'
+			AND COALESCE(sl.quantity_on_hand, p.stock_qty, 0) < 50
 			AND NOT EXISTS (
 				SELECT 1
 				FROM purchase_requisitions pr
@@ -355,24 +363,19 @@ func (h *RequisitionHandler) AutoSubmitLowStock(ctx context.Context, adminUserID
 				)
 				AND pri.product_id = p.id
 			)
+			ORDER BY p.supplier_id, p.id
 		`, storeID)
 		if err != nil {
 			return err
 		}
-		var items []draftItem
+		itemsBySupplier := make(map[string][]lowStockItem)
 		for rows.Next() {
-			var id string
-			var cost int64
-			var qty, reorder int
-			if err := rows.Scan(&id, &cost, &qty, &reorder); err != nil {
+			var item lowStockItem
+			if err := rows.Scan(&item.productID, &item.supplierID, &item.stockQty, &item.unitCost, &item.leadDays); err != nil {
 				rows.Close()
 				return err
 			}
-			suggestedQty := reorder*2 - qty
-			if suggestedQty <= 0 {
-				suggestedQty = 5
-			}
-			items = append(items, draftItem{productID: id, qtyNeeded: suggestedQty, estimatedUnitCost: cost})
+			itemsBySupplier[item.supplierID] = append(itemsBySupplier[item.supplierID], item)
 		}
 		if err := rows.Err(); err != nil {
 			rows.Close()
@@ -382,49 +385,120 @@ func (h *RequisitionHandler) AutoSubmitLowStock(ctx context.Context, adminUserID
 			return err
 		}
 
-		if len(items) == 0 {
-			continue
+		supplierIDs := make([]string, 0, len(itemsBySupplier))
+		for supplierID := range itemsBySupplier {
+			supplierIDs = append(supplierIDs, supplierID)
 		}
+		sort.Strings(supplierIDs)
+		for _, supplierID := range supplierIDs {
+			items := itemsBySupplier[supplierID]
+			tx, err := h.DB.Begin(ctx)
+			if err != nil {
+				return err
+			}
 
-		tx, err := h.DB.Begin(ctx)
-		if err != nil {
-			return err
-		}
-
-		var prID string
-		err = tx.QueryRow(ctx, `
-			INSERT INTO purchase_requisitions (requested_by, store_id, status, notes)
-			VALUES (?1, ?2, 'pending_approval', 'Auto-submitted for approval due to low stock')
-			RETURNING id`,
-			adminUserID, storeID,
-		).Scan(&prID)
-		if err != nil {
-			_ = tx.Rollback(ctx)
-			return err
-		}
-
-		for _, it := range items {
-			_, err = tx.Exec(ctx, `
-				INSERT INTO purchase_requisition_items (pr_id, product_id, quantity_requested, estimated_unit_cost)
-				VALUES (?1, ?2, ?3, ?4)`,
-				prID, it.productID, it.qtyNeeded, it.estimatedUnitCost)
+			status := "pending_approval"
+			notes := "Low stock below 50 kg; supplier assignment required before ordering."
+			if supplierID != "" {
+				status = "converted_to_lpo"
+				notes = "Automatically ordered after stock fell below 50 kg."
+			}
+			var prID string
+			err = tx.QueryRow(ctx, `
+				INSERT INTO purchase_requisitions (requested_by, store_id, status, notes)
+				VALUES (?1, ?2, ?3, ?4)
+				RETURNING id`,
+				adminUserID, storeID, status, notes,
+			).Scan(&prID)
 			if err != nil {
 				_ = tx.Rollback(ctx)
 				return err
 			}
-		}
 
-		audit.LogAuditTx(ctx, tx, adminUserID, "auto_submit", "purchase_requisition", prID, map[string]interface{}{"status": "pending_approval", "item_count": len(items), "store_id": storeID})
+			var total int64
+			for _, item := range items {
+				orderQty := 50 - item.stockQty
+				if orderQty < 1 {
+					orderQty = 1
+				}
+				_, err = tx.Exec(ctx, `
+					INSERT INTO purchase_requisition_items (pr_id, product_id, quantity_requested, estimated_unit_cost)
+					VALUES (?1, ?2, ?3, ?4)`,
+					prID, item.productID, orderQty, item.unitCost)
+				if err != nil {
+					_ = tx.Rollback(ctx)
+					return err
+				}
+				total += int64(orderQty) * item.unitCost
+			}
+			audit.LogAuditTx(ctx, tx, adminUserID, "auto_submit", "purchase_requisition", prID,
+				map[string]interface{}{"status": status, "item_count": len(items), "store_id": storeID})
 
-		if err := tx.Commit(ctx); err != nil {
-			return err
-		}
-		if err := notifications.NotifyRoles(ctx, h.DB, []string{"admin", "manager", "procurement"},
-			notifications.PurchaseApproval, "Low-stock order needs approval",
-			fmt.Sprintf("Requisition %s for %d product(s) at store %s was automatically submitted for approval.", prID, len(items), storeID),
-			"/procurement"); err != nil {
-			log.Printf("notify low-stock requisition %s: %v", prID, err)
+			lpoNumber := ""
+			if supplierID != "" {
+				var sequence int
+				year := time.Now().Year()
+				if err := tx.QueryRow(ctx, `
+					SELECT COALESCE(MAX(CAST(substr(lpo_number, 10) AS INTEGER)), 0) + 1
+					FROM local_purchase_orders WHERE lpo_number LIKE ?1`,
+					fmt.Sprintf("LPO-%d-%%", year)).Scan(&sequence); err != nil {
+					_ = tx.Rollback(ctx)
+					return err
+				}
+				lpoNumber = fmt.Sprintf("LPO-%d-%04d", year, sequence)
+				expectedDate := time.Now().AddDate(0, 0, maxSupplierLeadTime(items)).Format("2006-01-02")
+				var lpoID string
+				if err := tx.QueryRow(ctx, `
+					INSERT INTO local_purchase_orders (pr_id, supplier_id, status, expected_date, total_amount, created_by, lpo_number)
+					VALUES (?1, ?2, 'sent', ?3, ?4, ?5, ?6)
+					RETURNING id`, prID, supplierID, expectedDate, total, adminUserID, lpoNumber).Scan(&lpoID); err != nil {
+					_ = tx.Rollback(ctx)
+					return err
+				}
+				for _, item := range items {
+					orderQty := 50 - item.stockQty
+					if orderQty < 1 {
+						orderQty = 1
+					}
+					lineTotal := int64(orderQty) * item.unitCost
+					if _, err := tx.Exec(ctx, `
+						INSERT INTO lpo_items (lpo_id, product_id, item_name, unit, quantity_ordered, quantity_received, unit_cost, line_total)
+						SELECT ?1, p.id, p.name, p.unit, ?2, 0, ?3, ?4 FROM products p WHERE p.id = ?5`,
+						lpoID, orderQty, item.unitCost, lineTotal, item.productID); err != nil {
+						_ = tx.Rollback(ctx)
+						return err
+					}
+				}
+				audit.LogAuditTx(ctx, tx, adminUserID, "auto_send", "local_purchase_order", lpoID,
+					map[string]interface{}{"lpo_number": lpoNumber, "status": "sent", "supplier_id": supplierID})
+			}
+
+			if err := tx.Commit(ctx); err != nil {
+				return err
+			}
+			roles := []string{"admin", "manager", "procurement", "cashier", "quality_control_officer"}
+			title := "Low-stock order needs supplier follow-up"
+			message := fmt.Sprintf("Requisition %s for %d product(s) at store %s needs a supplier assigned; map a supplier before ordering.", prID, len(items), storeID)
+			category := notifications.PurchaseApproval
+			if supplierID != "" {
+				title = "Low-stock order recorded"
+				message = fmt.Sprintf("LPO %s for %d product(s) at store %s is marked sent in the system. Contact the supplier to confirm receipt and follow up; no external message was sent.", lpoNumber, len(items), storeID)
+				category = notifications.Supplier
+			}
+			if err := notifications.NotifyRoles(ctx, h.DB, roles, category, title, message, "/procurement"); err != nil {
+				log.Printf("notify low-stock order %s: %v", lpoNumber, err)
+			}
 		}
 	}
 	return nil
+}
+
+func maxSupplierLeadTime(items []lowStockItem) int {
+	maxDays := 0
+	for _, item := range items {
+		if item.leadDays > maxDays {
+			maxDays = item.leadDays
+		}
+	}
+	return maxDays
 }

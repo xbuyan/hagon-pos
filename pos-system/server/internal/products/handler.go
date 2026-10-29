@@ -45,6 +45,8 @@ func (h *ProductHandler) List(c *gin.Context) {
 			p.barcode,
 			p.unit,
 			p.active,
+			p.supplier_id,
+			COALESCE(sup.name, ''),
 			(SELECT COALESCE(SUM(gri.received_qty - gri.damaged_qty - gri.rejected_qty + gri.free_qty - gri.quality_released_qty), 0)
 			 FROM goods_received_note_items gri
 			 WHERE gri.product_id = p.id
@@ -55,6 +57,8 @@ func (h *ProductHandler) List(c *gin.Context) {
 		FROM products p
 		LEFT JOIN categories cat
 			ON p.category_id = cat.id
+		LEFT JOIN suppliers sup
+			ON p.supplier_id = sup.id
 		LEFT JOIN stock_levels sl
 			ON p.id = sl.product_id
 	`
@@ -106,7 +110,9 @@ func (h *ProductHandler) List(c *gin.Context) {
 			p.reorder_level,
 			p.barcode,
 			p.unit,
-			p.active
+			p.active,
+			p.supplier_id,
+			sup.name
 
 		ORDER BY p.name ASC
 	`
@@ -144,6 +150,8 @@ func (h *ProductHandler) List(c *gin.Context) {
 			&p.Barcode,
 			&p.Unit,
 			&p.Active,
+			&p.SupplierID,
+			&p.SupplierName,
 			&p.PendingInspectionQty,
 		); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{
@@ -179,6 +187,7 @@ type upsertProductRequest struct {
 	ReorderLevel int     `json:"reorder_level"`
 	Barcode      *string `json:"barcode"`
 	Unit         string  `json:"unit"`
+	SupplierID   *string `json:"supplier_id"`
 }
 
 // ============================================================
@@ -261,7 +270,8 @@ func (h *ProductHandler) Create(c *gin.Context) {
 			stock_qty,
 			reorder_level,
 			barcode,
-			unit
+			unit,
+			supplier_id
 		)
 		VALUES (
 			?1,
@@ -272,7 +282,8 @@ func (h *ProductHandler) Create(c *gin.Context) {
 			?6,
 			?7,
 			?8,
-			?9
+			?9,
+			?10
 		)
 		RETURNING id
 		`,
@@ -285,6 +296,7 @@ func (h *ProductHandler) Create(c *gin.Context) {
 		req.ReorderLevel,
 		req.Barcode,
 		req.Unit,
+		req.SupplierID,
 	).Scan(&productID)
 
 	if err != nil {
@@ -493,8 +505,9 @@ func (h *ProductHandler) Update(c *gin.Context) {
 			reorder_level = ?6,
 			barcode = ?7,
 			unit = ?8,
+			supplier_id = ?9,
 			updated_at = CURRENT_TIMESTAMP
-		WHERE id = ?9
+		WHERE id = ?10
 		`,
 		req.SKU,
 		req.Name,
@@ -504,6 +517,7 @@ func (h *ProductHandler) Update(c *gin.Context) {
 		req.ReorderLevel,
 		req.Barcode,
 		req.Unit,
+		req.SupplierID,
 		id,
 	)
 

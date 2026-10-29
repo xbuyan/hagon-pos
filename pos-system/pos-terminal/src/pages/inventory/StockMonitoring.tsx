@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { isAxiosError } from "axios";
-import { Category, Product } from "@/types";
+import { Category, Product, Supplier } from "@/types";
 import { DataService } from "@/api/dataService";
 import { formatMoney } from "@/hooks/money";
 import ProductModal from "@/features/catalog/components/ProductModal";
@@ -29,6 +29,7 @@ function getErrorMessage(error: unknown): string {
 export default function StockMonitoring() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionError, setActionError] = useState<string | null>(null);
   const user = useAuthStore((state) => state.user);
@@ -54,12 +55,14 @@ export default function StockMonitoring() {
   async function loadData() {
     setLoading(true);
     try {
-      const [pList, cList] = await Promise.all([
+      const [pList, cList, supplierList] = await Promise.all([
         DataService.getProducts(true),
         DataService.getCategories(),
+        DataService.getSuppliers(),
       ]);
       setProducts(pList);
       setCategories(cList);
+      setSuppliers(supplierList);
     } finally {
       setLoading(false);
     }
@@ -512,6 +515,7 @@ export default function StockMonitoring() {
         <ProductModal
           product={editingProduct}
           categories={categories}
+          suppliers={suppliers}
           onClose={() => setShowProductModal(false)}
           onSave={handleSaveProduct}
           onOpenCategoryModal={() => setShowCategoryModal(true)}

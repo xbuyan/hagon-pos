@@ -51,6 +51,8 @@ type Product struct {
 	StockQty             int     `json:"stock_qty"` // aggregated over all warehouses
 	PendingInspectionQty int     `json:"pending_inspection_qty"`
 	ReorderLevel         int     `json:"reorder_level"`
+	SupplierID           *string `json:"supplier_id,omitempty"`
+	SupplierName         string  `json:"supplier_name,omitempty"`
 	Barcode              *string `json:"barcode"`
 	Unit                 string  `json:"unit"`
 	Active               bool    `json:"active"`

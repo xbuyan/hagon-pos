@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { Customer, Product, Sale } from "@/types";
 import { DataService } from "@/api/dataService";
 import { formatMoney } from "@/hooks/money";
@@ -25,6 +26,8 @@ export default function CreateInvoiceModal({ onClose, onCreated }: Props) {
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
+  const [customerEmail, setCustomerEmail] = useState("");
+  const [saveCustomerRecord, setSaveCustomerRecord] = useState(true);
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "other">("cash");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -54,7 +57,6 @@ export default function CreateInvoiceModal({ onClose, onCreated }: Props) {
   }, []);
 
   const subtotalCents = lines.reduce((sum, line) => {
-    const product = products.find((item) => item.id === line.product_id);
     return sum + line.unit_price_cents * line.quantity;
   }, 0);
   const taxCents = Math.round(subtotalCents * (0.16 / 1.16));
@@ -64,6 +66,10 @@ export default function CreateInvoiceModal({ onClose, onCreated }: Props) {
     setError("");
     if (!customerName.trim()) {
       setError("Enter the customer name for this invoice.");
+      return;
+    }
+    if (!selectedCustomerId && saveCustomerRecord && !customerPhone.trim()) {
+      setError("Enter a phone number to save this customer record, or disable customer registration.");
       return;
     }
     if (lines.length === 0 || lines.some((line) => line.quantity < 1)) {
@@ -85,6 +91,19 @@ export default function CreateInvoiceModal({ onClose, onCreated }: Props) {
 
     setSubmitting(true);
     try {
+      if (!selectedCustomerId && saveCustomerRecord) {
+        const existingCustomer = customers.find((customer) => customer.phone.trim() === customerPhone.trim());
+        if (!existingCustomer) {
+          const createdCustomer = await DataService.createCustomer({
+            name: customerName.trim(),
+            phone: customerPhone.trim(),
+            email: customerEmail.trim() || undefined,
+            credit_limit_cents: 0,
+          });
+          setCustomers((current) => [createdCustomer, ...current]);
+          setSelectedCustomerId(createdCustomer.id);
+        }
+      }
       const sale = await DataService.createSale({
         items: lines.map(({ product_id, quantity, unit_price_cents }) => ({
           product_id,
@@ -126,6 +145,7 @@ export default function CreateInvoiceModal({ onClose, onCreated }: Props) {
                   setSelectedCustomerId(event.target.value);
                   setCustomerName(customer?.name ?? "");
                   setCustomerPhone(customer?.phone ?? "");
+                  setCustomerEmail(customer?.email ?? "");
                 }}>
                   <option value="">New customer</option>
                   {customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name} · {customer.phone}</option>)}
@@ -133,15 +153,25 @@ export default function CreateInvoiceModal({ onClose, onCreated }: Props) {
               </label>
               <label style={styles.field}>Customer name *<input style={styles.input} required value={customerName} onChange={(event) => { setSelectedCustomerId(""); setCustomerName(event.target.value); }} /></label>
               <label style={styles.field}>Phone<input style={styles.input} type="tel" value={customerPhone} onChange={(event) => { setSelectedCustomerId(""); setCustomerPhone(event.target.value); }} /></label>
+              {!selectedCustomerId && <>
+                <label style={styles.field}>Email<input style={styles.input} type="email" value={customerEmail} onChange={(event) => setCustomerEmail(event.target.value)} /></label>
+                <label style={styles.registerCustomer}>
+                  <input type="checkbox" checked={saveCustomerRecord} onChange={(event) => setSaveCustomerRecord(event.target.checked)} />
+                  Save new customer to CRM when invoicing
+                </label>
+              </>}
               <label style={styles.field}>Payment method<select style={styles.input} value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value as "cash" | "card" | "other")}><option value="cash">Cash</option><option value="card">Card</option><option value="other">Other</option></select></label>
             </div>
 
             <div style={styles.linesHeader}>
               <strong>Invoice items</strong>
-              <button type="button" style={styles.addButton} disabled={products.length === 0} onClick={() => setLines((current) => [...current, { product_id: products[0].id, quantity: 1, unit_price_cents: products[0].price_cents }])}><Plus size={14} /> Add item</button>
+              <div style={styles.itemActions}>
+                {user?.role === "admin" && <Link to="/stock" target="_blank" rel="noreferrer" style={styles.addProductLink}>Add product</Link>}
+                <button type="button" style={styles.addButton} disabled={products.length === 0} onClick={() => setLines((current) => [...current, { product_id: products[0].id, quantity: 1, unit_price_cents: products[0].price_cents }])}><Plus size={14} /> Add item</button>
+              </div>
             </div>
             {canOverridePrices && <div style={styles.pricingNote}>Set the customer charge per unit. Changes recalculate line, VAT and invoice totals.</div>}
-            {products.length === 0 ? <div style={styles.empty}>No active products are currently in stock.</div> : lines.map((line, index) => {
+            {products.length === 0 ? <div style={styles.empty}>No active products are currently in stock. Add the product to inventory and receive it before invoicing.</div> : lines.map((line, index) => {
               const product = products.find((item) => item.id === line.product_id);
               return <div key={`${index}-${line.product_id}`} style={styles.line}>
                 <div style={styles.productSelection}>
@@ -190,9 +220,12 @@ const styles: Record<string, React.CSSProperties> = {
   closeButton: { display: "grid", placeItems: "center", width: 32, height: 32, flexShrink: 0, border: "1px solid #3f3f46", borderRadius: 5, background: "#18181b", color: "#f4f4f5", cursor: "pointer" },
   form: { padding: 18, overflowY: "auto" },
   customerFields: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12, marginBottom: 20 },
+  registerCustomer: { display: "flex", alignItems: "center", gap: 7, color: "#a1a1aa", fontSize: 11, fontWeight: 600 },
   field: { display: "flex", flexDirection: "column", gap: 6, color: "#d4d4d8", fontSize: 11, fontWeight: 700 },
   input: { width: "100%", boxSizing: "border-box", padding: "9px 10px", border: "1px solid #3f3f46", borderRadius: 5, background: "#09090b", color: "#f4f4f5", fontSize: 12 },
   linesHeader: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 9, color: "#f4f4f5", fontSize: 13 },
+  itemActions: { display: "flex", alignItems: "center", gap: 10 },
+  addProductLink: { color: "#f87171", fontSize: 11, fontWeight: 700, textDecoration: "none" },
   addButton: { display: "inline-flex", alignItems: "center", gap: 5, padding: "6px 9px", border: "1px solid #3f3f46", borderRadius: 5, background: "#18181b", color: "#f4f4f5", fontSize: 11, fontWeight: 700, cursor: "pointer" },
   line: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) 82px 100px 105px 32px", alignItems: "center", gap: 8, marginBottom: 8 },
   productSelection: { display: "grid", gap: 3, minWidth: 0 },

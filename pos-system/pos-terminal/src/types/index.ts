@@ -50,6 +50,8 @@ export interface Product {
   batch_number?: string;
   expiry_date?: string;
   quality_status?: QualityStatus;
+  supplier_id?: string | null;
+  supplier_name?: string;
   pending_inspection_qty?: number;
   inspection_reference?: string;
   packaging_method?: string;

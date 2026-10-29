@@ -139,9 +139,10 @@ See [server/docs/ERP_FEATURES.md](server/docs/ERP_FEATURES.md) for the full
 inventory, procurement, sales, accounting, HR, manufacturing, reporting, and
 cross-cutting requirements, with a snapshot of what is available versus
 partial or planned. Accountants have access to the accounting and finance
-surfaces. Low-stock automation submits store-specific requisitions into the
-approval workflow and notifies the responsible roles; it does not send an
-unapproved order to a supplier.
+surfaces. For kilogram products below 50 kg, low-stock automation records an
+LPO for the assigned supplier and notifies sales, managers, admins, procurement,
+and quality control to follow up. No external supplier message is sent; products
+without an assigned supplier remain in the requisition workflow.
 
 ### M-Pesa STK Push
 

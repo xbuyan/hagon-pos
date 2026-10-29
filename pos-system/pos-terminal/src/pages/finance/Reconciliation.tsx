@@ -6,13 +6,6 @@ import { syncPendingOperations } from "@/api/syncService";
 import { formatMoney } from "@/hooks/money";
 import {
   RotateCw,
-  CheckCircle2,
-  AlertOctagon,
-  Clock,
-  Layers,
-  FileCheck,
-  ShieldCheck,
-  Check,
   Trash2,
 } from "lucide-react";
 
@@ -35,9 +28,30 @@ export default function Reconciliation() {
     setSyncing(true);
     setSyncMessage("");
     try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        setSyncMessage("Cannot reconcile while offline. Check your connection and try again.");
+        return;
+      }
+
       const result = await syncPendingOperations({ retryFailed: true });
-      setSyncMessage(`Synced ${result.synced}; failed ${result.failed}; conflicts ${result.conflicts}.`);
+      const attemptedOperationIds = new Set(
+        queue
+          .filter((item) => item.status === "PENDING" || item.status === "UPLOADING" || item.status === "FAILED")
+          .map((item) => item.operation_id),
+      );
       await loadData();
+      const updatedQueue = await OfflineEngine.getSyncQueueDurable();
+      const failedDetails = updatedQueue
+        .filter((item) => attemptedOperationIds.has(item.operation_id) && item.status !== "SYNCED")
+        .slice(0, 3)
+        .map((item) => `${item.entity_type}: ${item.last_error || item.status.toLowerCase()}`);
+      const summary = `Synced ${result.synced}; failed ${result.failed}; conflicts ${result.conflicts}.`;
+      setSyncMessage(failedDetails.length > 0 ? `${summary} ${failedDetails.join(" | ")}` : summary);
+    } catch (error) {
+      const response = (error as { response?: { status?: number; data?: { error?: string; message?: string } } }).response;
+      const detail = response?.data?.error || response?.data?.message
+        || (error instanceof Error ? error.message : "Unknown synchronization error.");
+      setSyncMessage(`Reconciliation could not complete${response?.status ? ` (HTTP ${response.status})` : ""}: ${detail}`);
     } finally {
       setSyncing(false);
     }
@@ -48,7 +62,7 @@ export default function Reconciliation() {
     await loadData();
   };
 
-  const pending = queue.filter((q) => q.status === "PENDING" || q.status === "FAILED");
+  const pending = queue.filter((q) => q.status === "PENDING" || q.status === "UPLOADING" || q.status === "FAILED");
   const synced = queue.filter((q) => q.status === "SYNCED");
   const failed = queue.filter((q) => q.status === "FAILED" || q.status === "CONFLICT");
 

@@ -110,3 +110,27 @@ func TestNotifyRolesSendsOnlyToActiveUsersInRequestedRoles(t *testing.T) {
 		t.Fatalf("notifications sent to admin=%d manager=%d; want 1 and 0", adminCount, managerCount)
 	}
 }
+
+func TestNotifyRolesResolvesQualityRoleFromRoleID(t *testing.T) {
+	database, storeID, _ := testutil.NewTestDatabase(t)
+	ctx := context.Background()
+	var qualityUserID string
+	if err := database.QueryRow(ctx, `
+		INSERT INTO users (name, email, password_hash, role, role_id, store_id)
+		VALUES ('Quality Officer', 'quality-notification@example.com', 'hash', 'storekeeper',
+			(SELECT id FROM roles WHERE name = 'quality_control_officer'), ?1)
+		RETURNING id`, storeID).Scan(&qualityUserID); err != nil {
+		t.Fatalf("create quality officer: %v", err)
+	}
+	if err := NotifyRoles(ctx, database, []string{"quality_control_officer"}, Supplier,
+		"Low-stock order recorded", "Confirm the supplier received the order.", "/procurement"); err != nil {
+		t.Fatalf("notify quality officers: %v", err)
+	}
+	var notificationCount int
+	if err := database.QueryRow(ctx, `SELECT COUNT(*) FROM notifications WHERE recipient_id = ?1`, qualityUserID).Scan(&notificationCount); err != nil {
+		t.Fatalf("count quality officer notifications: %v", err)
+	}
+	if notificationCount != 1 {
+		t.Fatalf("quality officer notifications=%d; want 1", notificationCount)
+	}
+}

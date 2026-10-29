@@ -22,8 +22,10 @@ Status labels in the implementation snapshot:
   adjustments.
 - Reason-coded damage, theft, expiry, and other stock write-offs.
 - Lot/batch and serial tracking, expiry dates, and FEFO picking.
-- Minimum/maximum levels, reorder points, low-stock alerts, and suggested
-  purchase requisitions.
+- Minimum/maximum levels, reorder points, and low-stock purchasing: kilogram
+  products below 50 kg are automatically recorded as sent LPOs for enough stock
+  to restore 50 kg when a supplier is assigned; products without a supplier
+  require staff follow-up.
 - FIFO and weighted-average valuation, including landed freight and duty.
 - Bundles and kits with component stock deduction; reservations for quotes and
   online orders.
@@ -146,7 +148,7 @@ Status labels in the implementation snapshot:
 |---|---|---|
 | Inventory | Partial | Catalog basics, units, per-store stock levels, stock movements, adjustments, reorder thresholds, low-stock scan, and reports exist. Bins, transfers, count workflows, lot/serial tracking, FEFO, bundles, reservations, and FIFO/landed-cost valuation remain to be built. |
 | Procurement | Partial | Suppliers, requisitions/approvals, LPOs, partial GRNs, and quality checks exist. Supplier invoice matching/payments, RFQs, returns, and supplier messaging remain. |
-| Low-stock purchasing | Available (approval-gated) | The API scans each store hourly, submits a pending-approval requisition for newly low-stock products, and sends in-app alerts to admins, managers, and procurement. It does not select a supplier or send an order externally. An authorized admin/manager must approve and procurement must create/send the LPO. |
+| Low-stock purchasing | Available (supplier-mapped) | The API scans each store hourly. When a product measured in kg falls below 50 kg, it records an LPO as sent in the app for the product's assigned supplier, orders enough to restore 50 kg, and notifies admins, managers, procurement, sales, and quality control to confirm receipt and follow up. Products without an assigned supplier get a pending requisition and alerts to complete supplier mapping. No email/SMS is sent to suppliers; staff must contact them. |
 | Sales/invoicing | Partial | POS sales, invoice/receipt views and PDF, customer records, returns/refunds, and M-Pesa are available. Quotes, sales orders, credit accounts, full tax compliance/eTIMS, invoice allocations, and CRM automation remain. |
 | Accountant access | Partial | The accountant role can access the accounting, finance, budget, expense, report, and reconciliation surfaces. Current accounting entries are simple records, not a full double-entry ledger/chart of accounts; automated posting and statutory reports remain. |
 | HR/payroll | Partial | Employee, attendance, and payroll workflows exist; statutory calculations, self-service, and advanced HR workflows remain. |
@@ -154,6 +156,8 @@ Status labels in the implementation snapshot:
 | Reporting/BI | Partial | Sales, financial, inventory, and reconciliation reports exist; custom builder, forecasting, scheduled exports, and broader analytics remain. |
 | Cross-cutting | Partial | Server-side role checks, audit events, store-scoped workflows, in-app notifications, and POS sync for supported operations exist. Multi-company isolation, complete action-level permissions, external messaging, webhooks, and ERP-wide offline support remain. |
 
-Low-stock automation intentionally creates an **approval request**, not an
-unapproved supplier commitment. The scan currently runs once per hour; alerts
-are in-app only.
+Low-stock automation records a supplier-linked LPO as **sent in the app** when
+the product has an assigned supplier. It does not transmit a message to the
+supplier; staff must confirm receipt and follow up. Products without a supplier
+mapping remain in the approval workflow. The scan runs hourly and alerts are
+in-app only.

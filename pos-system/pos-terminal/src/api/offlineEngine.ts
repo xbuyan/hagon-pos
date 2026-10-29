@@ -131,13 +131,14 @@ export const OfflineEngine = {
 
   async initialize(): Promise<void> {
     try {
-      const existing = await queueRequest<number>("readonly", (store) => store.count());
-      if (existing === 0) {
-        for (const item of getLegacyQueue()) {
+      const stored = await queueRequest<SyncQueueItem[]>("readonly", (store) => store.getAll());
+      const storedIds = new Set(stored.map((item) => item.operation_id));
+      for (const item of getLegacyQueue()) {
+        if (!storedIds.has(item.operation_id)) {
           await queueRequest<IDBValidKey>("readwrite", (store) => store.put(item));
+          stored.push(item);
         }
       }
-      const stored = await queueRequest<SyncQueueItem[]>("readonly", (store) => store.getAll());
       writeQueueCache(stored);
     } catch {
       // localStorage remains available as a fallback in restricted WebViews.
