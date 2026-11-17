@@ -1,10 +1,11 @@
 import React, { useState } from "react";
-import { Category, Product } from "@/types";
+import { Category, Product, Supplier } from "@/types";
 import { X, Plus, Package } from "lucide-react";
 
 interface Props {
   product?: Product | null;
   categories: Category[];
+  suppliers: Supplier[];
   onClose: () => void;
   onSave: (p: Omit<Product, "id">, id?: string) => Promise<void>;
   onOpenCategoryModal: () => void;
@@ -13,6 +14,7 @@ interface Props {
 export default function ProductModal({
   product,
   categories,
+  suppliers,
   onClose,
   onSave,
   onOpenCategoryModal,
@@ -21,6 +23,7 @@ export default function ProductModal({
   const [barcode, setBarcode] = useState(product?.barcode || "");
   const [name, setName] = useState(product?.name || "");
   const [categoryId, setCategoryId] = useState(product?.category_id || "");
+  const [supplierId, setSupplierId] = useState(product?.supplier_id || "");
   const [unit, setUnit] = useState(product?.unit || "pcs");
   const [costStr, setCostStr] = useState(
     product ? String(product.cost_cents / 100) : ""
@@ -73,6 +76,7 @@ export default function ProductModal({
         name: name.trim(),
         category_id: categoryId || null,
         category_name: cat ? cat.name : "Uncategorized",
+        supplier_id: supplierId || null,
         price_cents: priceCents,
         cost_cents: costCents,
         stock_qty: parseInt(stockStr || "0", 10),
@@ -180,6 +184,14 @@ export default function ProductModal({
             </div>
           </div>
 
+          <div style={styles.field}>
+            <label style={styles.label}>Supplier for automatic orders below 50 kg</label>
+            <select style={styles.select} value={supplierId} onChange={(event) => setSupplierId(event.target.value)}>
+              <option value="">No supplier assigned</option>
+              {suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
+            </select>
+          </div>
+
           <div style={styles.pricingCard}>
             <div style={styles.grid3}>
               <div style={styles.field}>
@@ -279,6 +291,9 @@ const styles: Record<string, React.CSSProperties> = {
     width: "100%",
     maxWidth: 560,
     boxShadow: "0 25px 50px -12px rgba(0, 0, 0, 0.7)",
+    maxHeight: "calc(100vh - 40px)",
+    display: "flex",
+    flexDirection: "column",
     overflow: "hidden",
   },
   header: {
@@ -318,6 +333,8 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     flexDirection: "column",
     gap: 14,
+    minHeight: 0,
+    overflowY: "auto",
   },
   grid2: {
     display: "grid",
@@ -427,7 +444,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
   },
   saveBtn: {
-    backgroundColor: "#2563eb",
+    backgroundColor: "#dc2626",
     color: "#fff",
     fontWeight: 600,
     padding: "10px 20px",

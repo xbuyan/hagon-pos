@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { isAxiosError } from "axios";
-import { Category, Product } from "@/types";
+import { Category, Product, Supplier } from "@/types";
 import { DataService } from "@/api/dataService";
 import { formatMoney } from "@/hooks/money";
 import ProductModal from "@/features/catalog/components/ProductModal";
@@ -29,6 +29,7 @@ function getErrorMessage(error: unknown): string {
 export default function StockMonitoring() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionError, setActionError] = useState<string | null>(null);
   const user = useAuthStore((state) => state.user);
@@ -54,12 +55,14 @@ export default function StockMonitoring() {
   async function loadData() {
     setLoading(true);
     try {
-      const [pList, cList] = await Promise.all([
+      const [pList, cList, supplierList] = await Promise.all([
         DataService.getProducts(true),
         DataService.getCategories(),
+        DataService.getSuppliers(),
       ]);
       setProducts(pList);
       setCategories(cList);
+      setSuppliers(supplierList);
     } finally {
       setLoading(false);
     }
@@ -80,7 +83,7 @@ export default function StockMonitoring() {
   );
   const outOfStockItems = activeProducts.filter((p) => p.stock_qty <= 0);
   const pendingInspectionItems = activeProducts.filter(
-    (p) => p.quality_status && p.quality_status !== "passed"
+    (p) => (p.pending_inspection_qty ?? 0) > 0 || (p.quality_status && p.quality_status !== "passed")
   );
 
   // Handlers
@@ -156,7 +159,7 @@ export default function StockMonitoring() {
     } else if (stockStatusFilter === "out") {
       matchStatus = p.active && p.stock_qty <= 0;
     } else if (stockStatusFilter === "inspection") {
-      matchStatus = !!p.quality_status && p.quality_status !== "passed";
+      matchStatus = (p.pending_inspection_qty ?? 0) > 0 || (!!p.quality_status && p.quality_status !== "passed");
     } else if (stockStatusFilter === "inactive") {
       matchStatus = !p.active;
     }
@@ -452,8 +455,8 @@ export default function StockMonitoring() {
                     <td style={{ ...styles.td, textAlign: "center" }}>
                       {!p.active ? (
                         <span style={styles.statusInactive}>Inactive</span>
-                      ) : p.quality_status && p.quality_status !== "passed" ? (
-                        <span style={styles.statusPending}>Pending Inspection</span>
+                      ) : (p.pending_inspection_qty ?? 0) > 0 || (p.quality_status && p.quality_status !== "passed") ? (
+                        <span style={styles.statusPending}>Pending inspection: {p.pending_inspection_qty ?? 0}</span>
                       ) : isOutOfStock ? (
                         <span style={styles.statusOut}>Out of Stock</span>
                       ) : isLowStock ? (
@@ -512,6 +515,7 @@ export default function StockMonitoring() {
         <ProductModal
           product={editingProduct}
           categories={categories}
+          suppliers={suppliers}
           onClose={() => setShowProductModal(false)}
           onSave={handleSaveProduct}
           onOpenCategoryModal={() => setShowCategoryModal(true)}

@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { LocalPurchaseOrder, Product, PurchaseRequisition, Supplier } from "@/types";
 import { DataService } from "@/api/dataService";
 import { formatMoney } from "@/hooks/money";
 import CreateLPOModal from "@/features/procurement/components/CreateLPOModal";
 import CreateSupplierModal from "@/features/procurement/components/CreateSupplierModal";
+import { useAuthStore } from "@/store/authStore";
 import {
   Truck,
   Plus,
-  PackageCheck,
   Building,
   FileCheck,
   CheckCircle2,
@@ -15,12 +16,16 @@ import {
 } from "lucide-react";
 
 export default function Procurement() {
+  const navigate = useNavigate();
+  const userRole = useAuthStore((state) => state.user?.role);
+  const canApproveRequisitions = userRole === "admin" || userRole === "manager";
   const [lpos, setLpos] = useState<LocalPurchaseOrder[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [requisitions, setRequisitions] = useState<PurchaseRequisition[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [lpoError, setLpoError] = useState("");
+  const [requisitionError, setRequisitionError] = useState("");
 
   const [activeTab, setActiveTab] = useState<"lpo" | "suppliers" | "requisitions">("lpo");
 
@@ -47,26 +52,6 @@ export default function Procurement() {
     setLoading(false);
   }
 
-  const handleReceiveGoods = async (lpo: LocalPurchaseOrder) => {
-    if (!confirm(`Confirm receipt of all remaining items for ${lpo.lpo_number}? Catalog products will be added to inventory.`)) {
-      return;
-    }
-    setLpoError("");
-    const items = lpo.items
-      .map((item) => ({
-        lpo_item_id: item.id ?? "",
-        product_id: item.product_id,
-        received_quantity: item.quantity_ordered - item.quantity_received,
-      }))
-      .filter((item) => item.received_quantity > 0);
-    try {
-      await DataService.receiveLPOGoods(lpo.id, items);
-      await loadAll();
-    } catch (error) {
-      setLpoError(error instanceof Error ? error.message : "Could not receive this purchase order.");
-    }
-  };
-
   const handleSendLpo = async (lpo: LocalPurchaseOrder) => {
     setLpoError("");
     try {
@@ -77,6 +62,15 @@ export default function Procurement() {
     }
   };
 
+  const handleRequisitionAction = async (requisition: PurchaseRequisition, action: "approve" | "reject") => {
+    setRequisitionError("");
+    try {
+      await DataService.transitionRequisition(requisition.id, action);
+      await loadAll();
+    } catch (error) {
+      setRequisitionError(error instanceof Error ? error.message : `Could not ${action} this requisition.`);
+    }
+  };
 
   return (
     <div style={styles.container}>
@@ -229,11 +223,11 @@ export default function Procurement() {
                         {(lpo.status === "sent" || lpo.status === "partially_received") && (
                           <button
                             style={styles.receiveBtn}
-                            onClick={() => handleReceiveGoods(lpo)}
-                            title="Receive goods into inventory"
+                            onClick={() => navigate(`/grn?po_id=${encodeURIComponent(lpo.id)}`)}
+                            title="Record a delivery and send it for quality inspection"
                           >
-                            <PackageCheck size={14} />
-                            <span>Receive Goods</span>
+                            <FileCheck size={14} />
+                            <span>Record GRN</span>
                           </button>
                         )}
                         {isReceived && (
@@ -290,6 +284,7 @@ export default function Procurement() {
       {/* TAB 3: REQUISITIONS */}
       {activeTab === "requisitions" && (
         <div style={styles.tableCard}>
+          {requisitionError && <div role="alert" style={styles.errorMessage}>{requisitionError}</div>}
           <table style={styles.table}>
             <thead>
               <tr style={styles.tableHeadRow}>
@@ -298,6 +293,7 @@ export default function Procurement() {
                 <th style={styles.th}>Store Branch</th>
                 <th style={styles.th}>Notes</th>
                 <th style={{ ...styles.th, textAlign: "center" }}>Status</th>
+                {canApproveRequisitions && <th style={{ ...styles.th, textAlign: "right" }}>Approval</th>}
               </tr>
             </thead>
             <tbody>
@@ -312,6 +308,12 @@ export default function Procurement() {
                   <td style={{ ...styles.td, textAlign: "center" }}>
                     <span style={styles.statusReceived}>{r.status}</span>
                   </td>
+                  {canApproveRequisitions && <td style={{ ...styles.td, textAlign: "right" }}>
+                    {r.status === "pending_approval" && <div style={styles.approvalActions}>
+                      <button type="button" style={styles.approveButton} onClick={() => void handleRequisitionAction(r, "approve")}>Approve</button>
+                      <button type="button" style={styles.rejectButton} onClick={() => void handleRequisitionAction(r, "reject")}>Reject</button>
+                    </div>}
+                  </td>}
                 </tr>
               ))}
             </tbody>
@@ -320,7 +322,7 @@ export default function Procurement() {
       )}
 
       {showSupplierModal && <CreateSupplierModal onClose={() => setShowSupplierModal(false)} onCreated={() => { setShowSupplierModal(false); void loadAll(); }} />}
-      {showLpoModal && <CreateLPOModal suppliers={suppliers} products={products} onClose={() => setShowLpoModal(false)} onCreated={() => { setShowLpoModal(false); void loadAll(); }} />}
+      {showLpoModal && <CreateLPOModal suppliers={suppliers} products={products} requisitions={requisitions} onClose={() => setShowLpoModal(false)} onCreated={() => { setShowLpoModal(false); void loadAll(); }} />}
     </div>
   );
 }
@@ -470,6 +472,36 @@ const styles: Record<string, React.CSSProperties> = {
     color: "#4ade80",
     fontSize: 11.5,
     fontWeight: 700,
+  },
+  approvalActions: { display: "flex", justifyContent: "flex-end", gap: 6 },
+  approveButton: {
+    border: "1px solid #16a34a",
+    borderRadius: 4,
+    background: "#166534",
+    color: "#fff",
+    padding: "5px 8px",
+    fontSize: 11,
+    fontWeight: 700,
+    cursor: "pointer",
+  },
+  rejectButton: {
+    border: "1px solid #ef4444",
+    borderRadius: 4,
+    background: "#991b1b",
+    color: "#fff",
+    padding: "5px 8px",
+    fontSize: 11,
+    fontWeight: 700,
+    cursor: "pointer",
+  },
+  errorMessage: {
+    margin: 12,
+    padding: 10,
+    border: "1px solid #7f1d1d",
+    borderRadius: 6,
+    background: "#450a0a",
+    color: "#fecaca",
+    fontSize: 12,
   },
   termBadge: {
     backgroundColor: "#18181b",

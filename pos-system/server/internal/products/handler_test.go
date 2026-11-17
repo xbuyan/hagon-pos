@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"pos-server/internal/testutil"
@@ -62,6 +63,74 @@ func TestListReportsLegacyStockUntilWarehouseBalanceExists(t *testing.T) {
 	}
 }
 
+func TestProductSupplierAssignmentCanBeCreatedUpdatedAndListed(t *testing.T) {
+	database, _, userID := testutil.NewTestDatabase(t)
+	ctx := context.Background()
+	var supplierID string
+	if err := database.QueryRow(ctx, `
+		INSERT INTO suppliers (name) VALUES ('Product Supplier') RETURNING id`).Scan(&supplierID); err != nil {
+		t.Fatalf("create supplier: %v", err)
+	}
+
+	gin.SetMode(gin.TestMode)
+	handler := &ProductHandler{DB: database}
+	createBody := `{"sku":"SUP-001","name":"Supplier Product","unit":"kg","price_cents":1000,"cost_cents":400,"stock_qty":0,"reorder_level":5,"supplier_id":"` + supplierID + `"}`
+	createResponse := httptest.NewRecorder()
+	createContext, _ := gin.CreateTestContext(createResponse)
+	createContext.Request = httptest.NewRequest(http.MethodPost, "/api/products", strings.NewReader(createBody))
+	createContext.Request.Header.Set("Content-Type", "application/json")
+	createContext.Set("user_id", userID)
+	handler.Create(createContext)
+	if createResponse.Code != http.StatusCreated {
+		t.Fatalf("create product status=%d body=%s", createResponse.Code, createResponse.Body.String())
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(createResponse.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode product response: %v", err)
+	}
+
+	updateBody := `{"sku":"SUP-001","name":"Supplier Product Updated","unit":"kg","price_cents":1200,"cost_cents":500,"stock_qty":0,"reorder_level":8,"supplier_id":"` + supplierID + `"}`
+	updateResponse := httptest.NewRecorder()
+	updateContext, _ := gin.CreateTestContext(updateResponse)
+	updateContext.Request = httptest.NewRequest(http.MethodPut, "/api/products/"+created.ID, strings.NewReader(updateBody))
+	updateContext.Request.Header.Set("Content-Type", "application/json")
+	updateContext.Params = gin.Params{{Key: "id", Value: created.ID}}
+	updateContext.Set("user_id", userID)
+	handler.Update(updateContext)
+	if updateResponse.Code != http.StatusOK {
+		t.Fatalf("update product status=%d body=%s", updateResponse.Code, updateResponse.Body.String())
+	}
+
+	listResponse := httptest.NewRecorder()
+	listContext, _ := gin.CreateTestContext(listResponse)
+	listContext.Request = httptest.NewRequest(http.MethodGet, "/api/products", nil)
+	handler.List(listContext)
+	if listResponse.Code != http.StatusOK {
+		t.Fatalf("list products status=%d body=%s", listResponse.Code, listResponse.Body.String())
+	}
+	var listed []struct {
+		ID           string  `json:"id"`
+		SupplierID   *string `json:"supplier_id"`
+		SupplierName string  `json:"supplier_name"`
+		Name         string  `json:"name"`
+	}
+	if err := json.Unmarshal(listResponse.Body.Bytes(), &listed); err != nil {
+		t.Fatalf("decode product list: %v", err)
+	}
+	for _, product := range listed {
+		if product.ID == created.ID {
+			if product.SupplierID == nil || *product.SupplierID != supplierID ||
+				product.SupplierName != "Product Supplier" || product.Name != "Supplier Product Updated" {
+				t.Fatalf("supplier assignment mismatch: %+v", product)
+			}
+			return
+		}
+	}
+	t.Fatalf("created product %s not found in list", created.ID)
+}
+
 func TestAdjustStockCannotTargetAnotherUsersStore(t *testing.T) {
 	database, _, userID := testutil.NewTestDatabase(t)
 	ctx := context.Background()
@@ -102,6 +171,30 @@ func TestAdjustStockCannotTargetAnotherUsersStore(t *testing.T) {
 	}
 	if stockRows != 0 {
 		t.Fatalf("cross-store stock adjustment created %d rows", stockRows)
+	}
+
+	recorder = httptest.NewRecorder()
+	context, _ = gin.CreateTestContext(recorder)
+	context.Request = httptest.NewRequest(http.MethodPatch, "/api/products/"+productID+"/stock", bytes.NewReader(
+		[]byte(`{"change_qty":5,"reason":"restock"}`),
+	))
+	context.Request.Header.Set("Content-Type", "application/json")
+	context.Params = gin.Params{{Key: "id", Value: productID}}
+	context.Set("user_id", userID)
+	handler.AdjustStock(context)
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("uninspected stock adjustment status=%d body=%s, want 409", recorder.Code, recorder.Body.String())
+	}
+	if err := database.QueryRow(ctx, `SELECT COUNT(*) FROM stock_levels WHERE product_id = ?1`, productID).Scan(&stockRows); err != nil {
+		t.Fatalf("count stock rows after blocked adjustment: %v", err)
+	}
+	if stockRows != 0 {
+		t.Fatalf("uninspected adjustment created %d stock rows", stockRows)
+	}
+	if _, err := database.Exec(ctx, `
+		INSERT INTO quality_inspections (reference, item_name, product_id, quantity_inspected, inspector, status)
+		VALUES ('STOCK-ADJUST-001', 'Scoped Product', ?1, 5, 'Test Inspector', 'passed')`, productID); err != nil {
+		t.Fatalf("create passed stock inspection: %v", err)
 	}
 
 	recorder = httptest.NewRecorder()

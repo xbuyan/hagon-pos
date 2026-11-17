@@ -7,8 +7,9 @@ import (
 	"strconv"
 	"time"
 
+	db "pos-server/internal/platform/database"
+
 	"github.com/gin-gonic/gin"
-	"pos-server/internal/platform/database"
 
 	"pos-server/internal/platform/cache"
 )
@@ -45,7 +46,7 @@ func (h *ReportHandler) cachedResponse(c *gin.Context, cacheKey string, ttl time
 func (h *ReportHandler) StockValuation(c *gin.Context) {
 	h.cachedResponse(c, "report:stock_valuation", 5*time.Minute, func() (interface{}, error) {
 		rows, err := h.DB.Query(context.Background(), `
-			SELECT 
+			SELECT
 				COALESCE(cat.name, 'Uncategorized') as category_name,
 				st.name as warehouse_name,
 				SUM(sl.quantity_on_hand * p.cost_cents) as valuation_cents,
@@ -81,6 +82,68 @@ func (h *ReportHandler) StockValuation(c *gin.Context) {
 	})
 }
 
+func (h *ReportHandler) StockMovements(c *gin.Context) {
+	limit := c.DefaultQuery("limit", "20")
+	n, err := strconv.Atoi(limit)
+	if err != nil || n <= 0 {
+		n = 20
+	}
+	if n > 200 {
+		n = 200
+	}
+
+	cacheKey := "report:stock_movements:" + strconv.Itoa(n)
+	h.cachedResponse(c, cacheKey, 2*time.Minute, func() (interface{}, error) {
+		rows, err := h.DB.Query(context.Background(), `
+			SELECT
+				sm.id,
+				p.id as product_id,
+				p.name as product_name,
+				COALESCE(cat.name, 'Uncategorized') as category_name,
+				COALESCE(st.name, 'Main store') as warehouse_name,
+				sm.movement_type,
+				sm.change_qty,
+				sm.reason,
+				sm.reference_type,
+				sm.reference_id,
+				sm.created_at
+			FROM stock_movements sm
+			JOIN products p ON sm.product_id = p.id
+			LEFT JOIN categories cat ON p.category_id = cat.id
+			LEFT JOIN stores st ON sm.warehouse_id = st.id
+			ORDER BY sm.created_at DESC
+			LIMIT ?1`, n)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+
+		type MovementRow struct {
+			ID            string    `json:"id"`
+			ProductID     string    `json:"product_id"`
+			ProductName   string    `json:"product_name"`
+			CategoryName  string    `json:"category_name"`
+			WarehouseName string    `json:"warehouse_name"`
+			MovementType  string    `json:"movement_type"`
+			ChangeQty     int       `json:"change_qty"`
+			Reason        string    `json:"reason"`
+			ReferenceType string    `json:"reference_type,omitempty"`
+			ReferenceID   *string   `json:"reference_id,omitempty"`
+			CreatedAt     time.Time `json:"created_at"`
+		}
+
+		results := []MovementRow{}
+		for rows.Next() {
+			var r MovementRow
+			if err := rows.Scan(&r.ID, &r.ProductID, &r.ProductName, &r.CategoryName, &r.WarehouseName, &r.MovementType, &r.ChangeQty, &r.Reason, &r.ReferenceType, &r.ReferenceID, &r.CreatedAt); err != nil {
+				return nil, err
+			}
+			results = append(results, r)
+		}
+		return results, nil
+	})
+}
+
 func (h *ReportHandler) StockTurnover(c *gin.Context) {
 	daysStr := c.DefaultQuery("days", "30")
 	days, _ := strconv.Atoi(daysStr)
@@ -97,7 +160,7 @@ func (h *ReportHandler) StockTurnover(c *gin.Context) {
 		rows, err := h.DB.Query(context.Background(), `
 			WITH cogs_calc AS (
 				-- Cost of Goods Sold over the period (sales)
-				SELECT 
+				SELECT
 					sm.product_id,
 					SUM(ABS(sm.change_qty) * p.cost_cents) as cogs_cents
 				FROM stock_movements sm
@@ -107,14 +170,14 @@ func (h *ReportHandler) StockTurnover(c *gin.Context) {
 			),
 			inv_val AS (
 				-- Current inventory valuation as a proxy for average inventory
-				SELECT 
+				SELECT
 					product_id,
 					SUM(quantity_on_hand * cost_cents) as value_cents
 				FROM stock_levels sl
 				JOIN products p ON sl.product_id = p.id
 				GROUP BY product_id
 			)
-			SELECT 
+			SELECT
 				COALESCE(cat.name, 'Uncategorized') as category_name,
 				SUM(COALESCE(cc.cogs_cents, 0)) as cogs_total,
 				SUM(COALESCE(iv.value_cents, 0)) as avg_inventory_total
@@ -165,7 +228,7 @@ func (h *ReportHandler) SlowMovingStock(c *gin.Context) {
 		startDate := time.Now().AddDate(0, 0, -days)
 
 		rows, err := h.DB.Query(context.Background(), `
-			SELECT 
+			SELECT
 				p.id,
 				p.sku,
 				p.name,
@@ -212,7 +275,7 @@ func (h *ReportHandler) ABCAnalysis(c *gin.Context) {
 		rows, err := h.DB.Query(context.Background(), `
 			WITH product_sales AS (
 				-- Total revenue per product
-				SELECT 
+				SELECT
 					p.id,
 					p.sku,
 					p.name,
@@ -224,13 +287,13 @@ func (h *ReportHandler) ABCAnalysis(c *gin.Context) {
 				GROUP BY p.id, p.sku, p.name
 			),
 			cumulative_sales AS (
-				SELECT 
+				SELECT
 					id, sku, name, revenue_cents,
 					SUM(revenue_cents) OVER (ORDER BY revenue_cents DESC) as running_total,
 					SUM(revenue_cents) OVER () as total_revenue
 				FROM product_sales
 			)
-			SELECT 
+			SELECT
 				id, sku, name, revenue_cents,
 				CASE 
 					WHEN total_revenue = 0 THEN 'C'
@@ -271,14 +334,14 @@ func (h *ReportHandler) ReorderSuggestions(c *gin.Context) {
 		// Lead time days: average of supplier lead_time_days or default to 3 days.
 		rows, err := h.DB.Query(context.Background(), `
 			WITH daily_sales AS (
-				SELECT 
+				SELECT
 					product_id,
 					COALESCE(SUM(ABS(change_qty)) / 30.0, 0.1) as avg_daily_sales
 				FROM stock_movements
 				WHERE movement_type = 'sale' AND created_at >= datetime('now', '-30 days')
 				GROUP BY product_id
 			)
-			SELECT 
+			SELECT
 				p.id,
 				p.sku,
 				p.name,
@@ -356,7 +419,7 @@ func (h *ReportHandler) SalesAnalysis(c *gin.Context) {
 		}
 
 		rows, err := h.DB.Query(context.Background(), `
-			SELECT 
+			SELECT
 				`+truncExpression+` as label_time,
 				SUM(total_cents) as revenue_cents,
 				COUNT(*) as transactions_count,

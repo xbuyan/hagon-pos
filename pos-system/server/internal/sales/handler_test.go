@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"pos-server/internal/pos"
+	"pos-server/internal/quality"
 	"pos-server/internal/testutil"
 
 	"github.com/gin-gonic/gin"
@@ -58,6 +60,101 @@ func TestCreateSaleKeepsVATInclusiveSubtotalAsAmountDue(t *testing.T) {
 	}
 	if subtotal != 2000 || tax != 276 || total != 2000 {
 		t.Fatalf("invoice totals subtotal=%d tax=%d total=%d, want 2000, 276, 2000", subtotal, tax, total)
+	}
+}
+
+func TestCreateSaleCannotDispatchPendingInspectionGRNStock(t *testing.T) {
+	database, storeID, userID := testutil.NewTestDatabase(t)
+	ctx := context.Background()
+	var supplierID, productID string
+	if err := database.QueryRow(ctx, `INSERT INTO suppliers (name) VALUES ('Pending Supplier') RETURNING id`).Scan(&supplierID); err != nil {
+		t.Fatalf("create supplier: %v", err)
+	}
+	if err := database.QueryRow(ctx, `
+		INSERT INTO products (sku, name, unit, price_cents, stock_qty)
+		VALUES ('PENDING-SALE-001', 'Pending Inspection Product', 'each', 500, 0)
+		RETURNING id`).Scan(&productID); err != nil {
+		t.Fatalf("create product: %v", err)
+	}
+	var grnID string
+	if err := database.QueryRow(ctx, `
+		INSERT INTO goods_received_notes (grn_number, idempotency_key, device_id, store_id, supplier_id, warehouse_location, total_value_cents, received_by)
+		VALUES ('GRN-2026-PENDING-001', 'pending-sale-grn', 'test-device', ?1, ?2, 'Main Warehouse', 1000, ?3)
+		RETURNING id`, storeID, supplierID, userID).Scan(&grnID); err != nil {
+		t.Fatalf("create pending GRN: %v", err)
+	}
+	if _, err := database.Exec(ctx, `
+		INSERT INTO goods_received_note_items (grn_id, product_id, product_name, product_sku, received_qty, unit_cost_cents, line_total_cents)
+		VALUES (?1, ?2, 'Pending Inspection Product', 'PENDING-SALE-001', 2, 300, 600)`, grnID, productID); err != nil {
+		t.Fatalf("create pending GRN item: %v", err)
+	}
+
+	recorder := httptest.NewRecorder()
+	requestContext, _ := gin.CreateTestContext(recorder)
+	requestContext.Request = httptest.NewRequest(http.MethodPost, "/api/sales", bytes.NewBufferString(
+		`{"items":[{"product_id":"`+productID+`","quantity":1}],"payments":[{"method":"cash","amount_cents":500}]}`,
+	))
+	requestContext.Request.Header.Set("Content-Type", "application/json")
+	requestContext.Set("user_id", userID)
+	(&SaleHandler{DB: database}).Create(requestContext)
+	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), "pending quality inspection") {
+		t.Fatalf("pending-stock sale status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+	var saleCount, stockRows int
+	if err := database.QueryRow(ctx, `SELECT COUNT(*) FROM sales`).Scan(&saleCount); err != nil {
+		t.Fatalf("count sales: %v", err)
+	}
+	if err := database.QueryRow(ctx, `SELECT COUNT(*) FROM stock_levels WHERE product_id = ?1`, productID).Scan(&stockRows); err != nil {
+		t.Fatalf("count stock rows: %v", err)
+	}
+	if saleCount != 0 || stockRows != 0 {
+		t.Fatalf("pending stock dispatch persisted sale=%d stock rows=%d", saleCount, stockRows)
+	}
+}
+
+func TestCreateSaleIsIdempotentByLocalTransactionID(t *testing.T) {
+	database, storeID, userID := testutil.NewTestDatabase(t)
+	ctx := context.Background()
+	var productID string
+	if err := database.QueryRow(ctx, `
+		INSERT INTO products (sku, name, unit, price_cents, stock_qty)
+		VALUES ('SALE-IDEM-001', 'Offline sale product', 'pcs', 500, 5) RETURNING id`).Scan(&productID); err != nil {
+		t.Fatalf("create product: %v", err)
+	}
+	if _, err := database.Exec(ctx, `INSERT INTO stock_levels (product_id, warehouse_id, quantity_on_hand) VALUES (?1, ?2, 5)`, productID, storeID); err != nil {
+		t.Fatalf("create stock level: %v", err)
+	}
+	payload := `{"local_transaction_id":"device:sale:one","device_id":"device","items":[{"product_id":"` + productID + `","quantity":2}],"payments":[{"method":"cash","amount_cents":1000}]}`
+	handler := &SaleHandler{DB: database}
+	call := func() *httptest.ResponseRecorder {
+		recorder := httptest.NewRecorder()
+		requestContext, _ := gin.CreateTestContext(recorder)
+		requestContext.Request = httptest.NewRequest(http.MethodPost, "/api/sales", bytes.NewBufferString(payload))
+		requestContext.Request.Header.Set("Content-Type", "application/json")
+		requestContext.Set("user_id", userID)
+		handler.Create(requestContext)
+		return recorder
+	}
+	first := call()
+	if first.Code != http.StatusCreated {
+		t.Fatalf("first sale status=%d body=%s", first.Code, first.Body.String())
+	}
+	second := call()
+	if second.Code != http.StatusOK {
+		t.Fatalf("replayed sale status=%d body=%s", second.Code, second.Body.String())
+	}
+	var saleCount, stockQty, warehouseQty int
+	if err := database.QueryRow(ctx, `SELECT COUNT(*) FROM sales WHERE local_transaction_id = 'device:sale:one'`).Scan(&saleCount); err != nil {
+		t.Fatalf("count sale records: %v", err)
+	}
+	if err := database.QueryRow(ctx, `SELECT stock_qty FROM products WHERE id = ?1`, productID).Scan(&stockQty); err != nil {
+		t.Fatalf("read product stock: %v", err)
+	}
+	if err := database.QueryRow(ctx, `SELECT quantity_on_hand FROM stock_levels WHERE product_id = ?1 AND warehouse_id = ?2`, productID, storeID).Scan(&warehouseQty); err != nil {
+		t.Fatalf("read warehouse stock: %v", err)
+	}
+	if saleCount != 1 || stockQty != 3 || warehouseQty != 3 {
+		t.Fatalf("replayed sale count=%d stock=%d warehouse=%d; want 1, 3, 3", saleCount, stockQty, warehouseQty)
 	}
 }
 
@@ -233,8 +330,24 @@ func TestSaleReturnsArePersistedPartialAndCannotExceedPurchasedQuantity(t *testi
 	if err := database.QueryRow(ctx, `SELECT stock_qty FROM products WHERE id = ?1`, productID).Scan(&stockQty); err != nil {
 		t.Fatalf("read returned product stock: %v", err)
 	}
+	if stockQty != 0 {
+		t.Fatalf("uninspected returned product stock=%d, want 0", stockQty)
+	}
+	inspectionRecorder := httptest.NewRecorder()
+	inspectionContext, _ := gin.CreateTestContext(inspectionRecorder)
+	inspectionContext.Request = httptest.NewRequest(http.MethodPost, "/api/quality", strings.NewReader(
+		`{"reference":"RETURN-RCP-1","item_name":"Return Test Product","product_id":"`+productID+`","quantity_inspected":3,"status":"passed"}`,
+	))
+	inspectionContext.Set("user_id", userID)
+	(&quality.Handler{DB: database}).Create(inspectionContext)
+	if inspectionRecorder.Code != http.StatusCreated {
+		t.Fatalf("passed return inspection status=%d body=%s", inspectionRecorder.Code, inspectionRecorder.Body.String())
+	}
+	if err := database.QueryRow(ctx, `SELECT stock_qty FROM products WHERE id = ?1`, productID).Scan(&stockQty); err != nil {
+		t.Fatalf("read inspected return stock: %v", err)
+	}
 	if stockQty != 3 {
-		t.Fatalf("product stock=%d, want 3", stockQty)
+		t.Fatalf("product stock after passed inspection=%d, want 3", stockQty)
 	}
 	active := invokeTillForSalesTest(register.Active, http.MethodGet, "/api/tills/active?terminal_id=RETURN-TILL", userID, nil)
 	if active.Code != http.StatusOK {

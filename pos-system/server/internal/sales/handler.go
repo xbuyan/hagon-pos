@@ -2,6 +2,7 @@ package sales
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"log"
 	"net/http"
@@ -82,6 +83,19 @@ func (h *SaleHandler) Create(c *gin.Context) {
 
 	defer tx.Rollback(ctx)
 
+	if localID := strings.TrimSpace(req.LocalTransactionID); localID != "" {
+		var existingSaleID, existingReceiptNo string
+		err := tx.QueryRow(ctx, `SELECT id, receipt_no FROM sales WHERE local_transaction_id = ?1`, localID).Scan(&existingSaleID, &existingReceiptNo)
+		if err == nil {
+			c.JSON(http.StatusOK, gin.H{"id": existingSaleID, "receipt_no": existingReceiptNo, "local_transaction_id": localID, "already_processed": true})
+			return
+		}
+		if err != sql.ErrNoRows {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not check sale idempotency"})
+			return
+		}
+	}
+
 	// ------------------------------------------------------------
 	// Get user's store
 	// ------------------------------------------------------------
@@ -110,6 +124,7 @@ func (h *SaleHandler) Create(c *gin.Context) {
 		id        string
 		productID string
 		name      string
+		unit      string
 		unitPrice int64
 		qty       int
 		lineTotal int64
@@ -125,6 +140,7 @@ func (h *SaleHandler) Create(c *gin.Context) {
 	for _, item := range req.Items {
 		var (
 			name       string
+			unit       string
 			priceCents int64
 			stockQty   int
 			active     bool
@@ -133,6 +149,7 @@ func (h *SaleHandler) Create(c *gin.Context) {
 		err := tx.QueryRow(ctx, `
 			SELECT
 				name,
+				unit,
 				price_cents,
 				stock_qty,
 				active
@@ -140,6 +157,7 @@ func (h *SaleHandler) Create(c *gin.Context) {
 			WHERE id = ?1
 		`, item.ProductID).Scan(
 			&name,
+			&unit,
 			&priceCents,
 			&stockQty,
 			&active,
@@ -183,6 +201,25 @@ func (h *SaleHandler) Create(c *gin.Context) {
 		}
 
 		if stockQty < item.Quantity {
+			var pendingInspectionQty int
+			if err := tx.QueryRow(ctx, `
+				SELECT
+					(SELECT COALESCE(SUM(received_qty - damaged_qty - rejected_qty + free_qty - quality_released_qty), 0)
+					 FROM goods_received_note_items
+					 WHERE product_id = ?1
+					   AND received_qty - damaged_qty - rejected_qty + free_qty > quality_released_qty)
+					+ (SELECT COALESCE(SUM(quantity - quality_released_qty), 0)
+					   FROM sale_return_items
+					   WHERE product_id = ?1 AND quality_released_qty < quantity)`, item.ProductID).Scan(&pendingInspectionQty); err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "could not verify pending inspection stock"})
+				return
+			}
+			if pendingInspectionQty > 0 {
+				c.JSON(http.StatusConflict, gin.H{
+					"error": fmt.Sprintf("dispatch blocked: %d unit(s) of %s are pending quality inspection", pendingInspectionQty, name),
+				})
+				return
+			}
 			c.JSON(http.StatusConflict, gin.H{
 				"error": fmt.Sprintf(
 					"insufficient stock for %s. Available: %d, Requested: %d",
@@ -200,6 +237,7 @@ func (h *SaleHandler) Create(c *gin.Context) {
 		lines = append(lines, lineItem{
 			productID: item.ProductID,
 			name:      name,
+			unit:      unit,
 			unitPrice: priceCents,
 			qty:       item.Quantity,
 			lineTotal: lineTotal,
@@ -325,6 +363,8 @@ func (h *SaleHandler) Create(c *gin.Context) {
 	err = tx.QueryRow(ctx, `
 		INSERT INTO sales (
 			receipt_no,
+			local_transaction_id,
+			device_id,
 			cashier_id,
 			store_id,
 			customer_name,
@@ -351,11 +391,15 @@ func (h *SaleHandler) Create(c *gin.Context) {
 			?10,
 			?11,
 			?12,
-			?13
+			?13,
+			?14,
+			?15
 		)
 		RETURNING id, created_at
 	`,
 		receiptNo,
+		req.LocalTransactionID,
+		req.DeviceID,
 		userIDStr,
 		storeID,
 		req.CustomerName,
@@ -476,16 +520,18 @@ func (h *SaleHandler) Create(c *gin.Context) {
 				sale_id,
 				product_id,
 				product_name,
+				unit,
 				unit_price_cents,
 				quantity,
 				line_total_cents
 			)
-			VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+			VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
 			RETURNING id
 		`,
 			saleID,
 			line.productID,
 			line.name,
+			line.unit,
 			line.unitPrice,
 			line.qty,
 			line.lineTotal,
@@ -502,6 +548,7 @@ func (h *SaleHandler) Create(c *gin.Context) {
 			SaleID:         saleID,
 			ProductID:      line.productID,
 			ProductName:    line.name,
+			Unit:           line.unit,
 			UnitPriceCents: line.unitPrice,
 			Quantity:       line.qty,
 			LineTotalCents: line.lineTotal,
@@ -640,6 +687,8 @@ func (h *SaleHandler) Create(c *gin.Context) {
 	c.JSON(http.StatusCreated, models.Sale{
 		ID:                  saleID,
 		ReceiptNo:           receiptNo,
+		LocalTransactionID:  req.LocalTransactionID,
+		DeviceID:            req.DeviceID,
 		StoreID:             storeID,
 		StoreName:           storeName,
 		CashierID:           userIDStr,
@@ -678,6 +727,8 @@ func (h *SaleHandler) List(c *gin.Context) {
 		SELECT
 			s.id,
 			s.receipt_no,
+			s.local_transaction_id,
+			s.device_id,
 			s.cashier_id,
 			u.name AS cashier_name,
 			s.subtotal_cents,
@@ -754,6 +805,8 @@ func (h *SaleHandler) List(c *gin.Context) {
 		err := rows.Scan(
 			&s.ID,
 			&s.ReceiptNo,
+			&s.LocalTransactionID,
+			&s.DeviceID,
 			&s.CashierID,
 			&s.CashierName,
 			&s.SubtotalCents,
@@ -806,6 +859,8 @@ func (h *SaleHandler) Get(c *gin.Context) {
 		SELECT
 			s.id,
 			s.receipt_no,
+			s.local_transaction_id,
+			s.device_id,
 			s.cashier_id,
 			u.name AS cashier_name,
 			s.subtotal_cents,
@@ -829,6 +884,8 @@ func (h *SaleHandler) Get(c *gin.Context) {
 	).Scan(
 		&s.ID,
 		&s.ReceiptNo,
+		&s.LocalTransactionID,
+		&s.DeviceID,
 		&s.CashierID,
 		&s.CashierName,
 		&s.SubtotalCents,
@@ -858,6 +915,7 @@ func (h *SaleHandler) Get(c *gin.Context) {
 			id,
 			product_id,
 			product_name,
+			unit,
 			unit_price_cents,
 			quantity,
 			line_total_cents
@@ -884,6 +942,7 @@ func (h *SaleHandler) Get(c *gin.Context) {
 			&item.ID,
 			&item.ProductID,
 			&item.ProductName,
+			&item.Unit,
 			&item.UnitPriceCents,
 			&item.Quantity,
 			&item.LineTotalCents,
@@ -1372,95 +1431,6 @@ func (h *SaleHandler) ReturnSale(c *gin.Context) {
 		}
 		refundTotalCents += itemRefundCents
 
-		// --------------------------------------------------------
-		// Restore product stock
-		// --------------------------------------------------------
-
-		_, err = tx.Exec(ctx, `
-			UPDATE products
-			SET
-				stock_qty = stock_qty + ?1,
-				updated_at = CURRENT_TIMESTAMP
-			WHERE id = ?2
-		`,
-			item.Quantity,
-			item.ProductID,
-		)
-
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{
-				"error": "failed to restore product stock: " + err.Error(),
-			})
-			return
-		}
-
-		// --------------------------------------------------------
-		// Restore stock_levels
-		// --------------------------------------------------------
-
-		_, err = tx.Exec(ctx, `
-			INSERT INTO stock_levels (product_id, warehouse_id, quantity_on_hand)
-			VALUES (?1, ?2, ?3)
-			ON CONFLICT (product_id, warehouse_id) DO UPDATE
-			SET quantity_on_hand = stock_levels.quantity_on_hand + excluded.quantity_on_hand
-		`,
-			item.ProductID,
-			saleStoreID,
-			item.Quantity,
-		)
-
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{
-				"error": "failed to restore stock level: " + err.Error(),
-			})
-			return
-		}
-
-		// --------------------------------------------------------
-		// Record stock movement
-		//
-		// IMPORTANT:
-		// change_qty is used, NOT quantity.
-		// --------------------------------------------------------
-
-		_, err = tx.Exec(ctx, `
-			INSERT INTO stock_movements (
-				product_id,
-				warehouse_id,
-				change_qty,
-				reason,
-				movement_type,
-				reference_type,
-				reference_id,
-				created_by
-			)
-			VALUES (
-				?1,
-				?2,
-				?3,
-				?4,
-				?5,
-				?6,
-				?7,
-				?8
-			)
-		`,
-			item.ProductID,
-			saleStoreID,
-			item.Quantity,
-			"return",
-			"return",
-			"sale_return",
-			returnID,
-			userIDStr,
-		)
-
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{
-				"error": "failed to record return movement: " + err.Error(),
-			})
-			return
-		}
 	}
 
 	if refundTotalCents <= 0 {
@@ -1561,6 +1531,8 @@ func (h *SaleHandler) PDF(c *gin.Context) {
 		SELECT
 			s.id,
 			s.receipt_no,
+			s.local_transaction_id,
+			s.device_id,
 			s.cashier_id,
 			u.name AS cashier_name,
 			s.subtotal_cents,
@@ -1584,6 +1556,8 @@ func (h *SaleHandler) PDF(c *gin.Context) {
 	).Scan(
 		&s.ID,
 		&s.ReceiptNo,
+		&s.LocalTransactionID,
+		&s.DeviceID,
 		&s.CashierID,
 		&s.CashierName,
 		&s.SubtotalCents,
@@ -1613,6 +1587,7 @@ func (h *SaleHandler) PDF(c *gin.Context) {
 			id,
 			product_id,
 			product_name,
+			unit,
 			unit_price_cents,
 			quantity,
 			line_total_cents
@@ -1639,6 +1614,7 @@ func (h *SaleHandler) PDF(c *gin.Context) {
 			&item.ID,
 			&item.ProductID,
 			&item.ProductName,
+			&item.Unit,
 			&item.UnitPriceCents,
 			&item.Quantity,
 			&item.LineTotalCents,

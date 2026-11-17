@@ -133,6 +133,17 @@ business workflows are not yet implemented are available to those modules as
 they are added. Email, SMS, WhatsApp, and push delivery are deferred; the
 current release delivers in-app notifications only.
 
+### ERP feature scope
+
+See [server/docs/ERP_FEATURES.md](server/docs/ERP_FEATURES.md) for the full
+inventory, procurement, sales, accounting, HR, manufacturing, reporting, and
+cross-cutting requirements, with a snapshot of what is available versus
+partial or planned. Accountants have access to the accounting and finance
+surfaces. For kilogram products below 50 kg, low-stock automation records an
+LPO for the assigned supplier and notifies sales, managers, admins, procurement,
+and quality control to follow up. No external supplier message is sent; products
+without an assigned supplier remain in the requisition workflow.
+
 ### M-Pesa STK Push
 
 The terminal sends STK requests through the Go server; Daraja credentials are

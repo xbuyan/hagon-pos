@@ -70,6 +70,19 @@ func TestNotificationListIsUserScopedAndCanMarkRead(t *testing.T) {
 	if count.Code != http.StatusOK || count.Body.String() != `{"unread_count":0}` {
 		t.Fatalf("updated unread count status=%d body=%s", count.Code, count.Body.String())
 	}
+	unread := invokeHandler(t, handler.List, http.MethodGet, "/api/notifications?unread_only=true", userID)
+	if unread.Code != http.StatusOK || unread.Body.String() != "[]" {
+		t.Fatalf("unread notifications after marking read status=%d body=%s", unread.Code, unread.Body.String())
+	}
+	var storedCount, readCount int
+	if err := database.QueryRow(ctx, `
+		SELECT COUNT(*), COUNT(read_at) FROM notifications WHERE recipient_id = ?1`, userID,
+	).Scan(&storedCount, &readCount); err != nil {
+		t.Fatalf("verify read notification remains stored: %v", err)
+	}
+	if storedCount != 1 || readCount != 1 {
+		t.Fatalf("stored notifications=%d read notifications=%d; want 1 and 1", storedCount, readCount)
+	}
 }
 
 func TestNotifyRolesSendsOnlyToActiveUsersInRequestedRoles(t *testing.T) {
@@ -95,5 +108,29 @@ func TestNotifyRolesSendsOnlyToActiveUsersInRequestedRoles(t *testing.T) {
 	}
 	if adminCount != 1 || managerCount != 0 {
 		t.Fatalf("notifications sent to admin=%d manager=%d; want 1 and 0", adminCount, managerCount)
+	}
+}
+
+func TestNotifyRolesResolvesQualityRoleFromRoleID(t *testing.T) {
+	database, storeID, _ := testutil.NewTestDatabase(t)
+	ctx := context.Background()
+	var qualityUserID string
+	if err := database.QueryRow(ctx, `
+		INSERT INTO users (name, email, password_hash, role, role_id, store_id)
+		VALUES ('Quality Officer', 'quality-notification@example.com', 'hash', 'storekeeper',
+			(SELECT id FROM roles WHERE name = 'quality_control_officer'), ?1)
+		RETURNING id`, storeID).Scan(&qualityUserID); err != nil {
+		t.Fatalf("create quality officer: %v", err)
+	}
+	if err := NotifyRoles(ctx, database, []string{"quality_control_officer"}, Supplier,
+		"Low-stock order recorded", "Confirm the supplier received the order.", "/procurement"); err != nil {
+		t.Fatalf("notify quality officers: %v", err)
+	}
+	var notificationCount int
+	if err := database.QueryRow(ctx, `SELECT COUNT(*) FROM notifications WHERE recipient_id = ?1`, qualityUserID).Scan(&notificationCount); err != nil {
+		t.Fatalf("count quality officer notifications: %v", err)
+	}
+	if notificationCount != 1 {
+		t.Fatalf("quality officer notifications=%d; want 1", notificationCount)
 	}
 }

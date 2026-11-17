@@ -155,7 +155,7 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
   },
   submitBtn: {
-    backgroundColor: "#2563eb",
+    backgroundColor: "#dc2626",
     color: "#fff",
     fontWeight: 600,
     padding: "8px 18px",

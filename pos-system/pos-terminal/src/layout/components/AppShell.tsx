@@ -24,7 +24,20 @@ export default function AppShell({ children }: Props) {
 }
 
 const styles: Record<string, React.CSSProperties> = {
-  shell: { display: "flex", flexDirection: "column", minHeight: "100vh", backgroundColor: "#09090b", color: "#f4f4f5", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" },
+  shell: {
+    display: "flex",
+    flexDirection: "column",
+    minHeight: "100vh",
+    backgroundColor: "var(--hagon-bg)",
+    color: "var(--hagon-text-main)",
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+  },
   mainLayout: { display: "flex", flex: 1 },
-  contentArea: { flex: 1, backgroundColor: "#09090b", overflowY: "auto", height: "calc(100vh - 57px)" },
+  contentArea: {
+    flex: 1,
+    backgroundColor: "var(--hagon-bg)",
+    overflowY: "auto",
+    height: "calc(100vh - 57px)",
+    color: "var(--hagon-text-main)",
+  },
 };

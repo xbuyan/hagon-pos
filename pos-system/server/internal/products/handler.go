@@ -44,10 +44,21 @@ func (h *ProductHandler) List(c *gin.Context) {
 			p.reorder_level,
 			p.barcode,
 			p.unit,
-			p.active
+			p.active,
+			p.supplier_id,
+			COALESCE(sup.name, ''),
+			(SELECT COALESCE(SUM(gri.received_qty - gri.damaged_qty - gri.rejected_qty + gri.free_qty - gri.quality_released_qty), 0)
+			 FROM goods_received_note_items gri
+			 WHERE gri.product_id = p.id
+			   AND gri.received_qty - gri.damaged_qty - gri.rejected_qty + gri.free_qty > gri.quality_released_qty)
+			+ (SELECT COALESCE(SUM(sri.quantity - sri.quality_released_qty), 0)
+			   FROM sale_return_items sri
+			   WHERE sri.product_id = p.id AND sri.quality_released_qty < sri.quantity) AS pending_inspection_qty
 		FROM products p
 		LEFT JOIN categories cat
 			ON p.category_id = cat.id
+		LEFT JOIN suppliers sup
+			ON p.supplier_id = sup.id
 		LEFT JOIN stock_levels sl
 			ON p.id = sl.product_id
 	`
@@ -99,7 +110,9 @@ func (h *ProductHandler) List(c *gin.Context) {
 			p.reorder_level,
 			p.barcode,
 			p.unit,
-			p.active
+			p.active,
+			p.supplier_id,
+			sup.name
 
 		ORDER BY p.name ASC
 	`
@@ -137,6 +150,9 @@ func (h *ProductHandler) List(c *gin.Context) {
 			&p.Barcode,
 			&p.Unit,
 			&p.Active,
+			&p.SupplierID,
+			&p.SupplierName,
+			&p.PendingInspectionQty,
 		); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{
 				"error": err.Error(),
@@ -171,6 +187,7 @@ type upsertProductRequest struct {
 	ReorderLevel int     `json:"reorder_level"`
 	Barcode      *string `json:"barcode"`
 	Unit         string  `json:"unit"`
+	SupplierID   *string `json:"supplier_id"`
 }
 
 // ============================================================
@@ -215,6 +232,12 @@ func (h *ProductHandler) Create(c *gin.Context) {
 		})
 		return
 	}
+	if req.StockQty > 0 {
+		c.JSON(http.StatusConflict, gin.H{
+			"error": "new products cannot be created with stock; receive goods and complete quality inspection before stock release",
+		})
+		return
+	}
 
 	ctx := context.Background()
 
@@ -247,7 +270,8 @@ func (h *ProductHandler) Create(c *gin.Context) {
 			stock_qty,
 			reorder_level,
 			barcode,
-			unit
+			unit,
+			supplier_id
 		)
 		VALUES (
 			?1,
@@ -258,7 +282,8 @@ func (h *ProductHandler) Create(c *gin.Context) {
 			?6,
 			?7,
 			?8,
-			?9
+			?9,
+			?10
 		)
 		RETURNING id
 		`,
@@ -271,6 +296,7 @@ func (h *ProductHandler) Create(c *gin.Context) {
 		req.ReorderLevel,
 		req.Barcode,
 		req.Unit,
+		req.SupplierID,
 	).Scan(&productID)
 
 	if err != nil {
@@ -479,8 +505,9 @@ func (h *ProductHandler) Update(c *gin.Context) {
 			reorder_level = ?6,
 			barcode = ?7,
 			unit = ?8,
+			supplier_id = ?9,
 			updated_at = CURRENT_TIMESTAMP
-		WHERE id = ?9
+		WHERE id = ?10
 		`,
 		req.SKU,
 		req.Name,
@@ -490,6 +517,7 @@ func (h *ProductHandler) Update(c *gin.Context) {
 		req.ReorderLevel,
 		req.Barcode,
 		req.Unit,
+		req.SupplierID,
 		id,
 	)
 
@@ -718,6 +746,28 @@ func (h *ProductHandler) AdjustStock(c *gin.Context) {
 	if warehouseID == "" {
 		c.JSON(http.StatusConflict, gin.H{"error": "assign this user to a store before adjusting stock"})
 		return
+	}
+	if req.ChangeQty > 0 {
+		var inspectionID string
+		err := tx.QueryRow(ctx, `
+			SELECT id FROM quality_inspections
+			WHERE product_id = ?1 AND status = 'passed'
+				AND quantity_inspected - quantity_released >= ?2
+			ORDER BY inspected_at ASC LIMIT 1`, id, req.ChangeQty).Scan(&inspectionID)
+		if errors.Is(err, sql.ErrNoRows) {
+			c.JSON(http.StatusConflict, gin.H{"error": "stock addition is blocked until a quality inspection passes for this product and quantity"})
+			return
+		}
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "could not verify quality inspection"})
+			return
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE quality_inspections SET quantity_released = quantity_released + ?1
+			WHERE id = ?2 AND quantity_inspected - quantity_released >= ?1`, req.ChangeQty, inspectionID); err != nil {
+			c.JSON(http.StatusConflict, gin.H{"error": "inspection quantity was already released"})
+			return
+		}
 	}
 
 	// ------------------------------------------------------------

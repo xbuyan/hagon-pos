@@ -71,8 +71,10 @@ func NotifyRoles(ctx context.Context, db *database.DB, roles []string, category 
 		placeholders[i] = fmt.Sprintf("?%d", i+1)
 	}
 	rows, err := db.Query(ctx, `
-		SELECT id FROM users
-		WHERE active = 1 AND status = 'active' AND role IN (`+strings.Join(placeholders, ",")+`)`,
+		SELECT u.id FROM users u
+		LEFT JOIN roles r ON r.id = u.role_id
+		WHERE u.active = 1 AND u.status = 'active'
+		AND (u.role IN (`+strings.Join(placeholders, ",")+`) OR r.name IN (`+strings.Join(placeholders, ",")+`))`,
 		args...)
 	if err != nil {
 		return fmt.Errorf("find notification recipients: %w", err)

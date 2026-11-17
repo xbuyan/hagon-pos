@@ -255,13 +255,13 @@ func Register(r *gin.Engine, db *db.DB) {
 
 			reqGroup.GET(
 				"",
-				middleware.RequireRole("admin", "manager"),
+				middleware.RequireRole("admin", "manager", "procurement"),
 				requisitionHandler.List,
 			)
 
 			reqGroup.GET(
 				"/:id",
-				middleware.RequireRole("admin", "manager"),
+				middleware.RequireRole("admin", "manager", "procurement"),
 				requisitionHandler.Get,
 			)
 
@@ -376,7 +376,7 @@ func Register(r *gin.Engine, db *db.DB) {
 
 		// Operational business modules for empty server folders
 		accountingGroup := api.Group("/accounting")
-		accountingGroup.Use(middleware.RequireRole("admin", "manager"))
+		accountingGroup.Use(middleware.RequireRole("admin", "manager", "accountant"))
 		{
 			accountingGroup.GET("", accountingHandler.List)
 			accountingGroup.POST("", accountingHandler.Create)
@@ -400,7 +400,7 @@ func Register(r *gin.Engine, db *db.DB) {
 			branchesGroup.POST("", branchHandler.Create)
 		}
 		budgetsGroup := api.Group("/budgets")
-		budgetsGroup.Use(middleware.RequireRole("admin", "manager"))
+		budgetsGroup.Use(middleware.RequireRole("admin", "manager", "accountant"))
 		{
 			budgetsGroup.GET("", budgetHandler.List)
 			budgetsGroup.POST("", budgetHandler.Create)
@@ -412,13 +412,13 @@ func Register(r *gin.Engine, db *db.DB) {
 			crmGroup.POST("", crmHandler.Create)
 		}
 		expensesGroup := api.Group("/expenses")
-		expensesGroup.Use(middleware.RequireRole("admin", "manager"))
+		expensesGroup.Use(middleware.RequireRole("admin", "manager", "accountant"))
 		{
 			expensesGroup.GET("", expenseHandler.List)
 			expensesGroup.POST("", expenseHandler.Create)
 		}
 		financeGroup := api.Group("/finance")
-		financeGroup.Use(middleware.RequireRole("admin", "manager"))
+		financeGroup.Use(middleware.RequireRole("admin", "manager", "accountant"))
 		{
 			financeGroup.GET("", financeHandler.List)
 			financeGroup.POST("", financeHandler.Create)
@@ -466,7 +466,8 @@ func Register(r *gin.Engine, db *db.DB) {
 		projectsGroup.GET("", projectHandler.List)
 		projectsGroup.POST("", projectHandler.Create)
 		qualityGroup := api.Group("/quality")
-		qualityGroup.GET("", middleware.RequireRole("admin", "manager", "storekeeper", "quality_control_officer"), qualityHandler.List)
+		qualityGroup.GET("", middleware.RequireRole("admin", "manager", "storekeeper", "accountant", "procurement", "quality_control_officer"), qualityHandler.List)
+		qualityGroup.GET("/pending", middleware.RequireRole("admin", "manager", "storekeeper", "accountant", "procurement", "quality_control_officer"), qualityHandler.Pending)
 		qualityGroup.POST("", middleware.RequireRole("admin", "quality_control_officer"), qualityHandler.Create)
 		supplyChainGroup := api.Group("/supply-chain")
 		supplyChainGroup.Use(middleware.RequireRole("admin", "manager", "procurement"))
@@ -483,37 +484,43 @@ func Register(r *gin.Engine, db *db.DB) {
 		{
 			repGroup.GET(
 				"/stock-valuation",
-				middleware.RequireRole("admin", "manager"),
+				middleware.RequireRole("admin", "manager", "accountant"),
 				reportHandler.StockValuation,
 			)
 
 			repGroup.GET(
+				"/stock-movements",
+				middleware.RequireRole("admin", "manager", "storekeeper", "accountant"),
+				reportHandler.StockMovements,
+			)
+
+			repGroup.GET(
 				"/stock-turnover",
-				middleware.RequireRole("admin", "manager"),
+				middleware.RequireRole("admin", "manager", "accountant"),
 				reportHandler.StockTurnover,
 			)
 
 			repGroup.GET(
 				"/slow-moving",
-				middleware.RequireRole("admin", "manager"),
+				middleware.RequireRole("admin", "manager", "accountant"),
 				reportHandler.SlowMovingStock,
 			)
 
 			repGroup.GET(
 				"/abc-analysis",
-				middleware.RequireRole("admin", "manager"),
+				middleware.RequireRole("admin", "manager", "accountant"),
 				reportHandler.ABCAnalysis,
 			)
 
 			repGroup.GET(
 				"/reorder-suggestions",
-				middleware.RequireRole("admin", "manager"),
+				middleware.RequireRole("admin", "manager", "accountant"),
 				reportHandler.ReorderSuggestions,
 			)
 
 			repGroup.GET(
 				"/sales-analysis",
-				middleware.RequireRole("admin", "manager"),
+				middleware.RequireRole("admin", "manager", "accountant"),
 				reportHandler.SalesAnalysis,
 			)
 		}
