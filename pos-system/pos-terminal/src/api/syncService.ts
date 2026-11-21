@@ -9,11 +9,43 @@ export interface SyncSummary {
 }
 
 let activeSync: Promise<SyncSummary> | null = null;
+let activeSyncRetriesFailed = false;
 
 export function syncPendingOperations(options: { retryFailed?: boolean } = {}): Promise<SyncSummary> {
-  if (activeSync) return activeSync;
-  activeSync = runSync(options.retryFailed === true).finally(() => { activeSync = null; });
-  return activeSync;
+  const retryFailed = options.retryFailed === true;
+  if (activeSync) {
+    if (!retryFailed || activeSyncRetriesFailed) return activeSync;
+
+    const currentSync = activeSync;
+    activeSyncRetriesFailed = true;
+    const followUpSync = currentSync.then(async (currentSummary) => {
+      const retrySummary = await runSync(true);
+      return {
+        synced: currentSummary.synced + retrySummary.synced,
+        failed: currentSummary.failed + retrySummary.failed,
+        conflicts: currentSummary.conflicts + retrySummary.conflicts,
+      };
+    });
+    const trackedSync = followUpSync.finally(() => {
+      if (activeSync === trackedSync) {
+        activeSync = null;
+        activeSyncRetriesFailed = false;
+      }
+    });
+    activeSync = trackedSync;
+    return trackedSync;
+  }
+
+  activeSyncRetriesFailed = retryFailed;
+  const sync = runSync(retryFailed);
+  const trackedSync = sync.finally(() => {
+    if (activeSync === trackedSync) {
+      activeSync = null;
+      activeSyncRetriesFailed = false;
+    }
+  });
+  activeSync = trackedSync;
+  return trackedSync;
 }
 
 async function runSync(retryFailed: boolean): Promise<SyncSummary> {

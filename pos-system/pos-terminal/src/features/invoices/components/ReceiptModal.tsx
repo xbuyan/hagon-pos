@@ -14,6 +14,9 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
   const [format, setFormat] = useState<"thermal" | "a4">("thermal");
   const [pdfError, setPdfError] = useState<string | null>(null);
   const mpesaReceipt = sale.payments?.find((payment) => payment.method === "mpesa")?.reference;
+  const salePayments = sale.payments?.length
+    ? sale.payments
+    : [{ method: sale.payment_method, amount_cents: sale.total_cents, reference: undefined }];
 
   const handlePrint = () => {
     window.print();
@@ -23,12 +26,13 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
     setPdfError(null);
     try {
       const response = await api.get(`/sales/${sale.id}/pdf`, {
+        params: format === "a4" ? { format: "a4" } : undefined,
         responseType: "blob",
       });
       const url = URL.createObjectURL(response.data);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `${sale.receipt_no}.pdf`;
+      link.download = `${sale.receipt_no}-${format}.pdf`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {
@@ -194,9 +198,10 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
           ) : (
             /* FORMAL A4 TAX INVOICE VIEW */
             <div style={styles.a4Invoice} className="invoice-a4-container">
+              <div style={styles.a4Accent} />
               <div style={styles.a4Header}>
                 <div>
-                  <h2 style={{ fontSize: 24, color: "#0f172a", margin: 0 }}>HAGON ENTERPRISES LTD</h2>
+                  <h2 style={{ fontSize: 24, color: "#8f1d2c", margin: 0 }}>HAGON ENTERPRISES LTD</h2>
                   <div style={{ color: "#475569", fontSize: 13, marginTop: 4 }}>
                     Headquarters: Nairobi CBD, Kenya<br />
                     PIN: P051283921Z • VAT Registration #01293<br />
@@ -205,11 +210,11 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
                 </div>
                 <div style={{ textAlign: "right" }}>
                   <div style={{ fontSize: 20, fontWeight: 800, color: "#1e293b" }}>TAX INVOICE</div>
-                  <div style={{ fontSize: 14, fontWeight: 600, color: "#2563eb", marginTop: 4 }}>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: "#a52333", marginTop: 4 }}>
                     #{sale.receipt_no}
                   </div>
                   <div style={{ fontSize: 12, color: "#64748b", marginTop: 4 }}>
-                    Date: {new Date(sale.created_at).toLocaleDateString()}
+                    Date: {new Date(sale.created_at).toLocaleString()}
                   </div>
                   <div style={{ fontSize: 12, color: "#64748b" }}>
                     Status: <strong style={{ color: "#16a34a", textTransform: "uppercase" }}>{sale.status}</strong>
@@ -217,7 +222,7 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
                 </div>
               </div>
 
-              <hr style={{ border: "none", borderTop: "2px solid #e2e8f0", margin: "20px 0" }} />
+              <hr style={{ border: "none", borderTop: "1px solid #eadcde", margin: "20px 0" }} />
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, marginBottom: 20 }}>
                 <div style={{ background: "#f8fafc", padding: 12, borderRadius: 8 }}>
@@ -232,15 +237,12 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
                   <div style={{ fontSize: 13, color: "#0f172a", marginTop: 4 }}>Store Branch: {sale.store_name || "Main Store"}</div>
                   <div style={{ fontSize: 13, color: "#475569" }}>Cashier: {sale.cashier_name || "Cashier"}</div>
                   <div style={{ fontSize: 13, color: "#475569", textTransform: "capitalize" }}>Payment: {sale.payment_method}</div>
-                  {mpesaReceipt && (
-                    <div style={{ fontSize: 13, color: "#475569" }}>M-Pesa Receipt: {mpesaReceipt}</div>
-                  )}
                 </div>
               </div>
 
-              <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: 20 }}>
+              <table className="invoice-a4-items" style={{ width: "100%", borderCollapse: "collapse", marginBottom: 20 }}>
                 <thead>
-                  <tr style={{ background: "#0f172a", color: "#fff" }}>
+                  <tr style={{ background: "#a52333", color: "#fff" }}>
                     <th style={{ padding: "8px 12px", textAlign: "left", fontSize: 12 }}>#</th>
                     <th style={{ padding: "8px 12px", textAlign: "left", fontSize: 12 }}>Description</th>
                     <th style={{ padding: "8px 12px", textAlign: "center", fontSize: 12 }}>Qty</th>
@@ -250,9 +252,9 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
                 </thead>
                 <tbody>
                   {(sale.items || []).map((it, idx) => (
-                    <tr key={idx} style={{ borderBottom: "1px solid #e2e8f0" }}>
+                    <tr key={idx} className="invoice-a4-row" style={{ borderBottom: "1px solid #eadcde" }}>
                       <td style={{ padding: "10px 12px", fontSize: 13, color: "#64748b" }}>{idx + 1}</td>
-                      <td style={{ padding: "10px 12px", fontSize: 13, fontWeight: 600, color: "#0f172a" }}>{it.product_name}</td>
+                      <td style={{ padding: "10px 12px", fontSize: 13, fontWeight: 600, color: "#0f172a", overflowWrap: "anywhere" }}>{it.product_name}</td>
                       <td style={{ padding: "10px 12px", fontSize: 13, textAlign: "center" }}>{it.quantity} {it.unit || "pcs"}</td>
                       <td style={{ padding: "10px 12px", fontSize: 13, textAlign: "right" }}>{formatMoney(it.unit_price_cents)}</td>
                       <td style={{ padding: "10px 12px", fontSize: 13, textAlign: "right", fontWeight: 600 }}>{formatMoney(it.line_total_cents)}</td>
@@ -277,11 +279,46 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
                     <span style={{ color: "#64748b" }}>VAT (16% Incl):</span>
                     <span>{formatMoney(sale.tax_cents)}</span>
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderTop: "2px solid #0f172a", marginTop: 6, fontSize: 16, fontWeight: 700 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderTop: "2px solid #a52333", marginTop: 6, fontSize: 16, fontWeight: 700 }}>
                     <span>Grand Total:</span>
-                    <span style={{ color: "#16a34a" }}>{formatMoney(sale.total_cents)}</span>
+                    <span style={{ color: "#a52333" }}>{formatMoney(sale.total_cents)}</span>
                   </div>
                 </div>
+              </div>
+
+              <div style={styles.a4PaymentBlock}>
+                <div style={styles.a4SectionLabel}>Payment details</div>
+                {salePayments.map((payment, index) => (
+                  <div key={`${payment.method}-${index}`} style={styles.a4PaymentLine}>
+                    <span style={{ textTransform: "capitalize", overflowWrap: "anywhere" }}>
+                      {payment.method}{payment.reference ? ` · Ref ${payment.reference}` : ""}
+                    </span>
+                    <strong>{formatMoney(payment.amount_cents)}</strong>
+                  </div>
+                ))}
+                {sale.amount_tendered_cents !== undefined && (
+                  <>
+                    <div style={styles.a4PaymentLine}>
+                      <span>Amount tendered</span>
+                      <span>{formatMoney(sale.amount_tendered_cents)}</span>
+                    </div>
+                    <div style={styles.a4PaymentLine}>
+                      <span>Change</span>
+                      <span>{formatMoney(sale.change_cents || 0)}</span>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {sale.notes && (
+                <div style={styles.a4Notes}>
+                  <strong>Notes</strong>
+                  <div>{sale.notes}</div>
+                </div>
+              )}
+
+              <div style={styles.a4Footer}>
+                Thank you for your business.
               </div>
             </div>
           )}
@@ -297,7 +334,7 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
 
             <button style={styles.pdfBtn} onClick={handleDownloadPdf}>
               <Download size={16} />
-              <span>Server PDF</span>
+              <span>{format === "a4" ? "Download A4 PDF" : "Download receipt PDF"}</span>
             </button>
           </div>
           <span style={styles.printHint}>Choose any printer installed on this POS in the system print dialog.</span>
@@ -322,9 +359,9 @@ export default function ReceiptModal({ sale, onClose, onNewSale }: Props) {
 
 const styles: Record<string, React.CSSProperties> = {
   modalBox: {
-    backgroundColor: "#111827",
-    border: "1px solid #1f2937",
-    borderRadius: 16,
+    backgroundColor: "#1a1113",
+    border: "1px solid #4a272e",
+    borderRadius: 14,
     width: "100%",
     maxWidth: 620,
     maxHeight: "92vh",
@@ -338,8 +375,8 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
     justifyContent: "space-between",
     padding: "16px 20px",
-    borderBottom: "1px solid #1f2937",
-    backgroundColor: "#151e2e",
+    borderBottom: "1px solid #42252b",
+    backgroundColor: "#251619",
   },
   headerLeft: {
     display: "flex",
@@ -370,7 +407,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   formatToggle: {
     display: "flex",
-    background: "#09090b",
+    background: "#160e10",
     padding: 3,
     borderRadius: 6,
     border: "1px solid #27272a",
@@ -406,7 +443,7 @@ const styles: Record<string, React.CSSProperties> = {
     flex: 1,
     overflowY: "auto",
     padding: 24,
-    backgroundColor: "#09090b",
+    backgroundColor: "#211316",
     display: "flex",
     justifyContent: "center",
   },
@@ -473,18 +510,25 @@ const styles: Record<string, React.CSSProperties> = {
   },
   a4Invoice: {
     width: "100%",
-    maxWidth: 540,
+    maxWidth: 760,
     background: "#ffffff",
     color: "#0f172a",
-    padding: 24,
-    borderRadius: 8,
-    boxShadow: "0 10px 25px rgba(0,0,0,0.8)",
+    padding: 36,
+    borderRadius: 10,
+    boxShadow: "0 12px 30px rgba(0,0,0,0.22)",
   },
+  a4Accent: { height: 7, margin: "-36px -36px 26px", borderRadius: "10px 10px 0 0", background: "#a52333" },
   a4Header: {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "flex-start",
+    gap: 24,
   },
+  a4PaymentBlock: { marginTop: 22, padding: "14px 16px", border: "1px solid #eadcde", borderRadius: 7, background: "#fffafb", breakInside: "avoid" },
+  a4SectionLabel: { marginBottom: 8, color: "#8f1d2c", fontSize: 11, fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.06em" },
+  a4PaymentLine: { display: "flex", justifyContent: "space-between", gap: 18, padding: "3px 0", color: "#334155", fontSize: 12 },
+  a4Notes: { marginTop: 14, color: "#475569", fontSize: 12, lineHeight: 1.5, overflowWrap: "anywhere" },
+  a4Footer: { marginTop: 24, paddingTop: 12, borderTop: "1px solid #eadcde", color: "#8f1d2c", fontSize: 12, fontWeight: 700, textAlign: "center" },
   modalFooter: {
     display: "flex",
     flexWrap: "wrap",
