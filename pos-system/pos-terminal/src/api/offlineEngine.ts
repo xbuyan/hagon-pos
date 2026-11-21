@@ -207,7 +207,7 @@ export const OfflineEngine = {
           ...item,
           status,
           attempts: item.attempts + (status === "UPLOADING" ? 1 : 0),
-          last_error: error || item.last_error,
+          last_error: status === "SYNCED" ? undefined : error ?? item.last_error,
         };
       }
       return item;

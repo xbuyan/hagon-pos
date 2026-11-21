@@ -87,9 +87,9 @@ export default function Reconciliation() {
       {/* Header */}
       <div style={styles.topHeader}>
         <div>
-          <h1 style={styles.pageTitle}>End-of-Day Reconciliation &amp; Sync Engine</h1>
+          <h1 style={styles.pageTitle}>Reconciliation</h1>
           <div style={styles.pageSubtitle}>
-            Offline queue auditor, transaction settlement verification, and ledger reconciliation
+            Review payment totals and send offline activity to the server.
           </div>
         </div>
 
@@ -106,7 +106,7 @@ export default function Reconciliation() {
             onClick={() => void handleProcessSync()}
           >
             <RotateCw size={15} className={syncing ? "animate-spin" : ""} />
-            <span>{syncing ? "Reconciling Ledger..." : `Reconcile ${pending.length} Pending Records`}</span>
+            <span>{syncing ? "Syncing records..." : `Sync ${pending.length} pending ${pending.length === 1 ? "record" : "records"}`}</span>
           </button>
         </div>
       </div>
@@ -115,33 +115,33 @@ export default function Reconciliation() {
       {/* KPI Cards */}
       <div style={styles.kpiGrid}>
         <div style={styles.kpiCard}>
-          <div style={styles.kpiLabel}>OFFLINE QUEUE PENDING</div>
+          <div style={styles.kpiLabel}>Waiting to sync</div>
           <div style={{ ...styles.kpiValue, color: pending.length > 0 ? "#f59e0b" : "#10b981" }}>
             {pending.length}
           </div>
-          <div style={styles.kpiSub}>Awaiting server validation</div>
+          <div style={styles.kpiSub}>Saved on this terminal</div>
         </div>
 
         <div style={styles.kpiCard}>
-          <div style={styles.kpiLabel}>RECONCILED &amp; SYNCED</div>
+          <div style={styles.kpiLabel}>Synced successfully</div>
           <div style={{ ...styles.kpiValue, color: "#10b981" }}>
             {synced.length}
           </div>
-          <div style={styles.kpiSub}>Audited transactions</div>
+          <div style={styles.kpiSub}>Records confirmed by the server</div>
         </div>
 
         <div style={styles.kpiCard}>
-          <div style={styles.kpiLabel}>TOTAL INVOICED AUDIT</div>
+          <div style={styles.kpiLabel}>Completed sales</div>
           <div style={styles.kpiValue}>{formatMoney(totalSalesRevenue)}</div>
-          <div style={styles.kpiSub}>Across all payment channels</div>
+          <div style={styles.kpiSub}>Across all payment methods</div>
         </div>
 
         <div style={styles.kpiCard}>
-          <div style={styles.kpiLabel}>DISCREPANCIES / CONFLICTS</div>
+          <div style={styles.kpiLabel}>Needs attention</div>
           <div style={{ ...styles.kpiValue, color: failed.length > 0 ? "#dc2626" : "#71717a" }}>
             {failed.length}
           </div>
-          <div style={styles.kpiSub}>Requires supervisor review</div>
+          <div style={styles.kpiSub}>Failed uploads and conflicts</div>
         </div>
       </div>
 
@@ -149,10 +149,10 @@ export default function Reconciliation() {
       <div style={styles.panelCard}>
         <div style={styles.panelHeader}>
           <div style={{ fontWeight: 800, fontSize: 16, color: "#ffffff" }}>
-            Payment Settlement Audit
+            Payment totals
           </div>
           <div style={{ fontSize: 12, color: "#a1a1aa" }}>
-            Reconciliation comparison between POS sales ledger and settlement channels
+            POS totals by payment method. Provider statements are not connected, so settlements cannot be compared here yet.
           </div>
         </div>
 
@@ -161,7 +161,7 @@ export default function Reconciliation() {
             <tr style={styles.tableHeadRow}>
               <th style={styles.th}>Payment Channel</th>
               <th style={{ ...styles.th, textAlign: "right" }}>POS Ledger Total</th>
-              <th style={{ ...styles.th, textAlign: "right" }}>Bank / Provider Settlement</th>
+              <th style={{ ...styles.th, textAlign: "right" }}>Provider total</th>
               <th style={{ ...styles.th, textAlign: "center" }}>Status</th>
             </tr>
           </thead>
@@ -171,11 +171,11 @@ export default function Reconciliation() {
               <td style={{ ...styles.td, textAlign: "right", fontFamily: "'JetBrains Mono', monospace" }}>
                 {formatMoney(cashSales)}
               </td>
-              <td style={{ ...styles.td, textAlign: "right", fontFamily: "'JetBrains Mono', monospace", color: "#34d399" }}>
-                {formatMoney(cashSales)}
+              <td style={{ ...styles.td, textAlign: "right", color: "#a1a1aa" }}>
+                Not connected
               </td>
               <td style={{ ...styles.td, textAlign: "center" }}>
-                <span style={styles.matchedTag}>MATCHED</span>
+                <span style={styles.uncomparedTag}>Not compared</span>
               </td>
             </tr>
 
@@ -184,11 +184,11 @@ export default function Reconciliation() {
               <td style={{ ...styles.td, textAlign: "right", fontFamily: "'JetBrains Mono', monospace" }}>
                 {formatMoney(mpesaSales)}
               </td>
-              <td style={{ ...styles.td, textAlign: "right", fontFamily: "'JetBrains Mono', monospace", color: "#34d399" }}>
-                {formatMoney(mpesaSales)}
+              <td style={{ ...styles.td, textAlign: "right", color: "#a1a1aa" }}>
+                Not connected
               </td>
               <td style={{ ...styles.td, textAlign: "center" }}>
-                <span style={styles.matchedTag}>MATCHED</span>
+                <span style={styles.uncomparedTag}>Not compared</span>
               </td>
             </tr>
 
@@ -197,11 +197,11 @@ export default function Reconciliation() {
               <td style={{ ...styles.td, textAlign: "right", fontFamily: "'JetBrains Mono', monospace" }}>
                 {formatMoney(cardSales)}
               </td>
-              <td style={{ ...styles.td, textAlign: "right", fontFamily: "'JetBrains Mono', monospace", color: "#34d399" }}>
-                {formatMoney(cardSales)}
+              <td style={{ ...styles.td, textAlign: "right", color: "#a1a1aa" }}>
+                Not connected
               </td>
               <td style={{ ...styles.td, textAlign: "center" }}>
-                <span style={styles.matchedTag}>MATCHED</span>
+                <span style={styles.uncomparedTag}>Not compared</span>
               </td>
             </tr>
           </tbody>
@@ -212,10 +212,10 @@ export default function Reconciliation() {
       <div style={styles.panelCard}>
         <div style={styles.panelHeader}>
           <div style={{ fontWeight: 800, fontSize: 16, color: "#ffffff" }}>
-            Offline Sync Queue
+            Offline activity
           </div>
           <div style={{ fontSize: 12, color: "#a1a1aa" }}>
-            Immutable event journal queued on terminal {OfflineEngine.getTerminalId()}
+            Waiting uploads from terminal {OfflineEngine.getTerminalId()}
           </div>
         </div>
 
@@ -278,6 +278,8 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     flexDirection: "column",
     gap: 20,
+    minHeight: "100%",
+    background: "linear-gradient(180deg, #2a1418 0, #1a1113 380px, #130f11 100%)",
   },
   topHeader: {
     display: "flex",
@@ -285,13 +287,13 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
   },
   pageTitle: {
-    fontSize: 22,
-    fontWeight: 900,
+    fontSize: 24,
+    fontWeight: 750,
     color: "#ffffff",
   },
   pageSubtitle: {
     fontSize: 13,
-    color: "#a1a1aa",
+    color: "#c5aeb1",
     marginTop: 2,
   },
   headerActions: {
@@ -302,34 +304,37 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#dc2626",
+    backgroundColor: "#b42332",
     color: "#fff",
-    padding: "10px 18px",
-    borderRadius: 8,
+    padding: "10px 16px",
+    borderRadius: 9,
     fontSize: 13,
     fontWeight: 700,
-    boxShadow: "0 4px 14px rgba(220, 38, 38, 0.4)",
+    boxShadow: "0 5px 16px rgba(180, 35, 50, 0.25)",
+    cursor: "pointer",
   },
   btnClear: {
     display: "flex",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#1f1f23",
-    color: "#a1a1aa",
+    backgroundColor: "#24171a",
+    color: "#e5d6d8",
     padding: "9px 14px",
-    borderRadius: 8,
+    borderRadius: 9,
     fontSize: 13,
+    cursor: "pointer",
   },
-  syncMessage: { padding: "9px 12px", border: "1px solid #3f3f46", borderRadius: 6, background: "#18181b", color: "#d4d4d8", fontSize: 12 },
+  syncMessage: { padding: "10px 13px", border: "1px solid #593038", borderRadius: 8, background: "#241519", color: "#f0dfe1", fontSize: 12.5 },
   conflictTag: { backgroundColor: "rgba(239, 68, 68, 0.15)", color: "#fca5a5", padding: "4px 8px", borderRadius: 4, fontSize: 10, fontWeight: 800 },
+  uncomparedTag: { backgroundColor: "#2b2022", color: "#d2bfc2", padding: "4px 8px", borderRadius: 6, fontSize: 10.5, fontWeight: 650 },
   kpiGrid: {
     display: "grid",
     gridTemplateColumns: "repeat(4, 1fr)",
     gap: 16,
   },
   kpiCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "#211619",
+    border: "1px solid #42252b",
     borderRadius: 12,
     padding: "18px 20px",
     display: "flex",
@@ -339,8 +344,9 @@ const styles: Record<string, React.CSSProperties> = {
   kpiLabel: {
     fontSize: 11,
     fontWeight: 800,
-    color: "#71717a",
-    letterSpacing: "0.06em",
+    color: "#c3a9ad",
+    letterSpacing: "0.01em",
+    textTransform: "none",
   },
   kpiValue: {
     fontSize: 22,
@@ -350,18 +356,18 @@ const styles: Record<string, React.CSSProperties> = {
   },
   kpiSub: {
     fontSize: 11.5,
-    color: "#a1a1aa",
+    color: "#bea9ac",
   },
   panelCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "#1b1315",
+    border: "1px solid #42252b",
     borderRadius: 12,
     overflow: "hidden",
   },
   panelHeader: {
     padding: "16px 20px",
-    backgroundColor: "#16161a",
-    borderBottom: "1px solid #27272a",
+    backgroundColor: "#27171b",
+    borderBottom: "1px solid #42252b",
   },
   table: {
     width: "100%",
@@ -369,27 +375,27 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
   },
   tableHeadRow: {
-    backgroundColor: "#18181c",
-    borderBottom: "1px solid #27272a",
+    backgroundColor: "#211619",
+    borderBottom: "1px solid #42252b",
   },
   th: {
     textAlign: "left",
     padding: "12px 16px",
-    color: "#a1a1aa",
+    color: "#c3a9ad",
     fontSize: 11.5,
     fontWeight: 700,
   },
   tableRow: {
-    borderBottom: "1px solid #1f1f24",
+    borderBottom: "1px solid #322126",
   },
   td: {
     padding: "12px 16px",
-    color: "#d4d4d8",
+    color: "#eadfe0",
   },
   matchedTag: {
     display: "inline-block",
     backgroundColor: "rgba(16, 185, 129, 0.12)",
-    color: "#34d399",
+    color: "#5bd6a3",
     padding: "3px 8px",
     borderRadius: 4,
     fontSize: 10.5,
@@ -405,8 +411,8 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 800,
   },
   entityBadge: {
-    backgroundColor: "#1f1f23",
-    color: "#f4f4f5",
+    backgroundColor: "#2a1b1f",
+    color: "#f4e9ea",
     padding: "2px 8px",
     borderRadius: 4,
     fontSize: 11,

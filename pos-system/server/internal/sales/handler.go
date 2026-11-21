@@ -875,9 +875,11 @@ func (h *SaleHandler) Get(c *gin.Context) {
 			COALESCE(s.customer_name, ''),
 			COALESCE(s.customer_phone, ''),
 			COALESCE(s.notes, ''),
-			s.created_at
+			s.created_at,
+			COALESCE(st.name, '')
 		FROM sales s
 		JOIN users u ON s.cashier_id = u.id
+		LEFT JOIN stores st ON st.id = s.store_id
 		WHERE s.id = ?1
 	`,
 		id,
@@ -901,6 +903,7 @@ func (h *SaleHandler) Get(c *gin.Context) {
 		&s.CustomerPhone,
 		&s.Notes,
 		&s.CreatedAt,
+		&s.StoreName,
 	)
 
 	if err != nil {
@@ -1547,9 +1550,11 @@ func (h *SaleHandler) PDF(c *gin.Context) {
 			COALESCE(s.customer_name, ''),
 			COALESCE(s.customer_phone, ''),
 			COALESCE(s.notes, ''),
-			s.created_at
+			s.created_at,
+			COALESCE(st.name, '')
 		FROM sales s
 		JOIN users u ON s.cashier_id = u.id
+		LEFT JOIN stores st ON st.id = s.store_id
 		WHERE s.id = ?1
 	`,
 		id,
@@ -1573,6 +1578,7 @@ func (h *SaleHandler) PDF(c *gin.Context) {
 		&s.CustomerPhone,
 		&s.Notes,
 		&s.CreatedAt,
+		&s.StoreName,
 	)
 
 	if err != nil {
@@ -1637,11 +1643,52 @@ func (h *SaleHandler) PDF(c *gin.Context) {
 
 	s.Items = items
 
-	pdfBytes, err := pdf.GenerateReceiptPDF(
-		s,
-		"",
-		"Thank you for shopping with us!",
-	)
+	paymentRows, err := h.DB.Query(ctx, `
+		SELECT id, sale_id, method, amount_cents, reference
+		FROM payments
+		WHERE sale_id = ?1
+		ORDER BY id
+	`, id)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	defer paymentRows.Close()
+
+	s.Payments = []models.Payment{}
+	for paymentRows.Next() {
+		var payment models.Payment
+		var reference sql.NullString
+		if err := paymentRows.Scan(
+			&payment.ID,
+			&payment.SaleID,
+			&payment.Method,
+			&payment.AmountCents,
+			&reference,
+		); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		if reference.Valid {
+			payment.Reference = &reference.String
+		}
+		s.Payments = append(s.Payments, payment)
+	}
+	if err := paymentRows.Err(); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	var pdfBytes []byte
+	if strings.EqualFold(c.Query("format"), "a4") {
+		pdfBytes, err = pdf.GenerateInvoicePDF(s)
+	} else {
+		pdfBytes, err = pdf.GenerateReceiptPDF(
+			s,
+			"",
+			"Thank you for shopping with us!",
+		)
+	}
 
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
