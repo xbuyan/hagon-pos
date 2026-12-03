@@ -330,7 +330,7 @@ export default function GRNManagement() {
 
         <div style={styles.kpiCard}>
           <div style={styles.kpiLabel}>RECEIVING LOCATION</div>
-          <div style={{ ...styles.kpiValue, fontSize: 18, color: "#ffffff" }}>
+          <div style={{ ...styles.kpiValue, fontSize: 18, color: "var(--hagon-text-pure)" }}>
             {receivingLocation || "Choose on each GRN"}
           </div>
           <div style={styles.kpiSub}>Entered for each receipt</div>
@@ -351,8 +351,8 @@ export default function GRNManagement() {
           <div style={styles.loadingWrap}>Loading GRN records...</div>
         ) : grnList.length === 0 ? (
           <div style={styles.emptyWrap}>
-            <PackageCheck size={44} color="#3f3f46" />
-            <p style={{ marginTop: 12, color: "#a1a1aa" }}>No Goods Received Notes created yet.</p>
+            <PackageCheck size={44} color="var(--hagon-border-strong)" />
+            <p style={{ marginTop: 12, color: "var(--hagon-text-muted)" }}>No Goods Received Notes created yet.</p>
             <button
               style={{ ...styles.btnPrimary, marginTop: 14 }}
               onClick={openCreateModal}
@@ -383,13 +383,13 @@ export default function GRNManagement() {
                     </td>
 
                     <td style={styles.td}>
-                      <span style={{ fontWeight: 700, color: "#ffffff" }}>{grn.supplier_name}</span>
+                      <span style={{ fontWeight: 700, color: "var(--hagon-text-pure)" }}>{grn.supplier_name}</span>
                     </td>
 
                     <td style={styles.td}>
-                      <div style={{ color: "#d4d4d8" }}>PO: {grn.po_number || "Direct Delivery"}</div>
+                      <div style={{ color: "var(--hagon-text-main)" }}>PO: {grn.po_number || "Direct Delivery"}</div>
                       {grn.supplier_invoice_no && (
-                        <div style={{ fontSize: 11, color: "#71717a" }}>Inv: {grn.supplier_invoice_no}</div>
+                        <div style={{ fontSize: 11, color: "var(--hagon-text-dark)" }}>Inv: {grn.supplier_invoice_no}</div>
                       )}
                     </td>
 
@@ -397,7 +397,7 @@ export default function GRNManagement() {
                       {new Date(grn.receiving_date).toLocaleDateString()}
                     </td>
 
-                    <td style={{ ...styles.td, textAlign: "right", fontWeight: 700, color: "#ffffff" }}>
+                    <td style={{ ...styles.td, textAlign: "right", fontWeight: 700, color: "var(--hagon-text-pure)" }}>
                       {formatMoney(grn.total_value_cents)}
                     </td>
 
@@ -636,22 +636,22 @@ export default function GRNManagement() {
             </div>
 
             <div style={styles.modalBody}>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, backgroundColor: "#141417", padding: 12, borderRadius: 8 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, backgroundColor: "var(--hagon-surface-1)", padding: 12, borderRadius: 8 }}>
                 <div>
-                  <div style={{ fontSize: 11, color: "#71717a" }}>SUPPLIER</div>
-                  <div style={{ fontWeight: 700, color: "#ffffff" }}>{selectedGrn.supplier_name}</div>
+                  <div style={{ fontSize: 11, color: "var(--hagon-text-dark)" }}>SUPPLIER</div>
+                  <div style={{ fontWeight: 700, color: "var(--hagon-text-pure)" }}>{selectedGrn.supplier_name}</div>
                 </div>
                 <div>
-                  <div style={{ fontSize: 11, color: "#71717a" }}>RECEIVING DOCK</div>
-                  <div style={{ color: "#d4d4d8" }}>{selectedGrn.warehouse_location}</div>
+                  <div style={{ fontSize: 11, color: "var(--hagon-text-dark)" }}>RECEIVING DOCK</div>
+                  <div style={{ color: "var(--hagon-text-main)" }}>{selectedGrn.warehouse_location}</div>
                 </div>
                 <div>
-                  <div style={{ fontSize: 11, color: "#71717a" }}>DATE &amp; TIME</div>
-                  <div style={{ color: "#d4d4d8" }}>{new Date(selectedGrn.receiving_date).toLocaleString()}</div>
+                  <div style={{ fontSize: 11, color: "var(--hagon-text-dark)" }}>DATE &amp; TIME</div>
+                  <div style={{ color: "var(--hagon-text-main)" }}>{new Date(selectedGrn.receiving_date).toLocaleString()}</div>
                 </div>
                 <div>
-                  <div style={{ fontSize: 11, color: "#71717a" }}>INSPECTOR</div>
-                  <div style={{ color: "#d4d4d8" }}>{selectedGrn.received_by_name}</div>
+                  <div style={{ fontSize: 11, color: "var(--hagon-text-dark)" }}>INSPECTOR</div>
+                  <div style={{ color: "var(--hagon-text-main)" }}>{selectedGrn.received_by_name}</div>
                 </div>
               </div>
 
@@ -671,21 +671,21 @@ export default function GRNManagement() {
                 <tbody>
                   {selectedGrn.items.map((it, idx) => (
                     <tr key={idx} style={grnTableStyles.subTableRow}>
-                      <td style={{ fontWeight: 600, color: "#ffffff" }}>{it.product_name}</td>
+                      <td style={{ fontWeight: 600, color: "var(--hagon-text-pure)" }}>{it.product_name}</td>
                       <td style={{ textAlign: "center" }}>{it.expected_qty}</td>
                       <td style={{ textAlign: "center", color: "#10b981", fontWeight: 700 }}>{it.received_qty}</td>
-                      <td style={{ textAlign: "center", color: it.damaged_qty > 0 ? "#ef4444" : "#71717a" }}>{it.damaged_qty}</td>
-                      <td style={{ textAlign: "center", color: it.rejected_qty > 0 ? "#ef4444" : "#71717a" }}>{it.rejected_qty}</td>
+                      <td style={{ textAlign: "center", color: it.damaged_qty > 0 ? "#ef4444" : "var(--hagon-text-dark)" }}>{it.damaged_qty}</td>
+                      <td style={{ textAlign: "center", color: it.rejected_qty > 0 ? "#ef4444" : "var(--hagon-text-dark)" }}>{it.rejected_qty}</td>
                       <td style={{ textAlign: "center" }}>{it.free_qty}</td>
                       <td style={{ textAlign: "right" }}>{formatMoney(it.unit_cost_cents)}</td>
-                      <td style={{ textAlign: "right", fontWeight: 700, color: "#ffffff" }}>{formatMoney(it.line_total_cents)}</td>
+                      <td style={{ textAlign: "right", fontWeight: 700, color: "var(--hagon-text-pure)" }}>{formatMoney(it.line_total_cents)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
 
               <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 10 }}>
-                <div style={{ fontSize: 16, fontWeight: 800, color: "#dc2626", fontFamily: "'JetBrains Mono', monospace" }}>
+                <div style={{ fontSize: 16, fontWeight: 800, color: "var(--hagon-primary)", fontFamily: "'JetBrains Mono', monospace" }}>
                   TOTAL VALUATION: {formatMoney(selectedGrn.total_value_cents)}
                 </div>
               </div>
@@ -712,11 +712,11 @@ const styles: Record<string, React.CSSProperties> = {
   pageTitle: {
     fontSize: 22,
     fontWeight: 900,
-    color: "#ffffff",
+    color: "var(--hagon-text-pure)",
   },
   pageSubtitle: {
     fontSize: 13,
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
     marginTop: 2,
   },
   headerActions: {
@@ -727,17 +727,17 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#dc2626",
+    backgroundColor: "var(--hagon-primary)",
     color: "#fff",
     padding: "10px 18px",
     borderRadius: 8,
     fontSize: 13,
     fontWeight: 700,
-    boxShadow: "0 4px 14px rgba(220, 38, 38, 0.4)",
+    boxShadow: "0 4px 14px rgba(32, 163, 152, 0.22)",
   },
   btnSecondary: {
-    backgroundColor: "#1f1f23",
-    color: "#d4d4d8",
+    backgroundColor: "var(--hagon-surface-2)",
+    color: "var(--hagon-text-main)",
     padding: "9px 16px",
     borderRadius: 8,
     fontSize: 13,
@@ -749,8 +749,8 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 16,
   },
   kpiCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 12,
     padding: "18px 20px",
     display: "flex",
@@ -760,22 +760,22 @@ const styles: Record<string, React.CSSProperties> = {
   kpiLabel: {
     fontSize: 11,
     fontWeight: 800,
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
     letterSpacing: "0.06em",
   },
   kpiValue: {
     fontSize: 22,
     fontWeight: 900,
-    color: "#ffffff",
+    color: "var(--hagon-text-pure)",
     fontFamily: "'JetBrains Mono', monospace",
   },
   kpiSub: {
     fontSize: 11.5,
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
   },
   tableCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 12,
     overflow: "hidden",
   },
@@ -785,34 +785,34 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
   },
   tableHeadRow: {
-    backgroundColor: "#18181c",
-    borderBottom: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-2)",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   th: {
     textAlign: "left",
     padding: "12px 16px",
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
     fontSize: 11.5,
     fontWeight: 700,
     textTransform: "uppercase",
     letterSpacing: "0.04em",
   },
   tableRow: {
-    borderBottom: "1px solid #1f1f24",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   td: {
     padding: "12px 16px",
-    color: "#d4d4d8",
+    color: "var(--hagon-text-main)",
   },
   grnNumText: {
     fontFamily: "'JetBrains Mono', monospace",
     fontWeight: 700,
-    color: "#ffffff",
+    color: "var(--hagon-text-pure)",
   },
   idempotencyText: {
     fontFamily: "'JetBrains Mono', monospace",
     fontSize: 10,
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
   },
   statusSynced: {
     display: "inline-flex",
@@ -840,16 +840,16 @@ const styles: Record<string, React.CSSProperties> = {
     display: "inline-flex",
     alignItems: "center",
     gap: 4,
-    backgroundColor: "#1f1f23",
-    color: "#f4f4f5",
+    backgroundColor: "var(--hagon-surface-2)",
+    color: "var(--hagon-text-pure)",
     padding: "6px 10px",
     borderRadius: 6,
     fontSize: 12,
     fontWeight: 600,
   },
   modalBox: {
-    backgroundColor: "#0d0d10",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-bg)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 16,
     width: "100%",
     maxWidth: 720,
@@ -861,24 +861,24 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: "space-between",
     alignItems: "center",
     padding: "16px 20px",
-    backgroundColor: "#141417",
-    borderBottom: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   modalTitle: {
     fontSize: 16,
     fontWeight: 800,
-    color: "#ffffff",
+    color: "var(--hagon-text-pure)",
   },
   modalSub: {
     fontSize: 11.5,
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
   },
   closeBtn: {
     width: 32,
     height: 32,
     borderRadius: 6,
-    backgroundColor: "#1f1f23",
-    color: "#a1a1aa",
+    backgroundColor: "var(--hagon-surface-2)",
+    color: "var(--hagon-text-muted)",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
@@ -905,26 +905,26 @@ const styles: Record<string, React.CSSProperties> = {
     display: "block",
     fontSize: 11.5,
     fontWeight: 700,
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
     marginBottom: 4,
   },
   input: {
-    backgroundColor: "#141417",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
     padding: "9px 12px",
-    color: "#ffffff",
+    color: "var(--hagon-text-pure)",
     fontSize: 13,
     outline: "none",
     width: "100%",
     boxSizing: "border-box",
   },
   select: {
-    backgroundColor: "#141417",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
     padding: "9px 12px",
-    color: "#ffffff",
+    color: "var(--hagon-text-pure)",
     fontSize: 13,
     outline: "none",
     width: "100%",
@@ -957,13 +957,13 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: "flex-end",
     gap: 10,
     paddingTop: 10,
-    borderTop: "1px solid #27272a",
+    borderTop: "1px solid var(--hagon-border)",
   },
   printMiniBtn: {
     display: "flex",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#1f1f23",
+    backgroundColor: "var(--hagon-surface-2)",
     color: "#fff",
     padding: "6px 12px",
     borderRadius: 6,
@@ -973,7 +973,7 @@ const styles: Record<string, React.CSSProperties> = {
   loadingWrap: {
     padding: 40,
     textAlign: "center",
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
   },
   emptyWrap: {
     padding: 50,

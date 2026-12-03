@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, ClipboardCheck, RefreshCw, ShieldCheck } from "lucide-react";
+import { ClipboardCheck, RefreshCw, ShieldCheck } from "lucide-react";
 import { DataService } from "@/api/dataService";
 import type { QualityStatus } from "@/types";
 
@@ -92,7 +92,7 @@ export default function QualityDashboard() {
   const pendingUnits = pending.reduce((total, item) => total + item.quantity, 0);
 
   return (
-    <div style={styles.page}>
+    <div className="quality-dashboard" style={styles.page}>
       <header style={styles.header}>
         <div>
           <div style={styles.eyebrow}>QUALITY CONTROL / STOCK RELEASE</div>
@@ -106,7 +106,7 @@ export default function QualityDashboard() {
 
       {error && <div role="alert" style={styles.error}>{error}</div>}
 
-      <section style={styles.metrics} aria-label="Pending inspection summary">
+      <section className="quality-metrics" style={styles.metrics} aria-label="Pending inspection summary">
         <Metric label="HELD GRNs" value={String(grnCount)} />
         <Metric label="QUARANTINED RETURNS" value={String(returnCount)} />
         <Metric label="UNRELEASED UNITS" value={String(pendingUnits)} accent={pendingUnits > 0} />
@@ -120,7 +120,7 @@ export default function QualityDashboard() {
           </div>
           <button type="button" style={styles.cancelButton} onClick={() => setDraft(null)} disabled={saving}>Cancel</button>
         </div>
-        <form onSubmit={(event) => void submitInspection(event)} style={styles.form}>
+        <form className="quality-form" onSubmit={(event) => void submitInspection(event)} style={styles.form}>
           <label style={styles.field}>Inspected quantity ({draft.item.unit})
             <input style={styles.input} type="number" min="1" max={draft.item.quantity} step="1" value={draft.quantity} onChange={(event) => setDraft((current) => current ? { ...current, quantity: event.target.value } : current)} required />
           </label>
@@ -196,12 +196,12 @@ const styles: Record<string, React.CSSProperties> = {
   eyebrow: { color: "var(--hagon-text-muted)", fontSize: 11, fontWeight: 800 },
   title: { marginTop: 4, color: "var(--hagon-text-pure)", fontSize: 25, fontWeight: 800 },
   subtitle: { marginTop: 4, color: "var(--hagon-text-muted)", fontSize: 13 },
-  refreshButton: { display: "inline-flex", alignItems: "center", gap: 7, padding: "8px 11px", borderRadius: 5, border: "1px solid var(--hagon-border)", background: "var(--hagon-surface-1)", color: "var(--hagon-text-main)", fontWeight: 700 },
+  refreshButton: { display: "inline-flex", alignItems: "center", gap: 7, padding: "8px 11px", borderRadius: 5, border: "1px solid var(--hagon-border)", background: "var(--hagon-surface-1)", color: "var(--hagon-text-main)", fontWeight: 700, cursor: "pointer" },
   metrics: { display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10 },
   metric: { display: "grid", gap: 6, padding: "13px 15px", border: "1px solid var(--hagon-border)", borderRadius: 6, background: "var(--hagon-surface-1)" },
   metricLabel: { color: "var(--hagon-text-muted)", fontSize: 10, fontWeight: 800 },
   metricValue: { color: "var(--hagon-text-pure)", fontSize: 22, fontFamily: "var(--font-mono)" },
-  metricAccent: { color: "#b91c1c" },
+  metricAccent: { color: "var(--hagon-amber)" },
   panel: { overflow: "hidden", border: "1px solid var(--hagon-border)", borderRadius: 6, background: "var(--hagon-surface-0)" },
   panelHeader: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: 15, borderBottom: "1px solid var(--hagon-border)" },
   sectionTitle: { color: "var(--hagon-text-pure)", fontSize: 15, fontWeight: 800 },
@@ -215,14 +215,14 @@ const styles: Record<string, React.CSSProperties> = {
   mono: { fontFamily: "var(--font-mono)", whiteSpace: "nowrap" },
   details: { color: "var(--hagon-text-muted)" },
   quantity: { textAlign: "right", whiteSpace: "nowrap", fontWeight: 800 },
-  inspectButton: { display: "inline-flex", alignItems: "center", gap: 5, padding: "6px 9px", borderRadius: 5, background: "#b91c1c", color: "#fff", fontWeight: 700, whiteSpace: "nowrap" },
-  formPanel: { display: "grid", gap: 12, padding: 16, border: "1px solid var(--hagon-border-strong)", borderLeft: "3px solid #b91c1c", borderRadius: 6, background: "var(--hagon-surface-1)" },
+  inspectButton: { display: "inline-flex", alignItems: "center", gap: 5, padding: "7px 10px", borderRadius: 5, border: "1px solid var(--hagon-red)", background: "var(--hagon-red)", color: "#fff", fontWeight: 700, whiteSpace: "nowrap", cursor: "pointer" },
+  formPanel: { display: "grid", gap: 14, padding: 18, border: "1px solid var(--hagon-border-strong)", borderLeft: "3px solid var(--hagon-red)", borderRadius: 6, background: "var(--hagon-surface-1)" },
   formHeader: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 },
   form: { display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 11 },
   field: { display: "grid", gap: 5, color: "var(--hagon-text-muted)", fontSize: 11, fontWeight: 700 },
   input: { width: "100%", boxSizing: "border-box", padding: "8px 9px", border: "1px solid var(--hagon-border-strong)", borderRadius: 5, background: "var(--hagon-bg)", color: "var(--hagon-text-main)", font: "inherit", fontSize: 12 },
   formActions: { gridColumn: "1 / -1", display: "flex", justifyContent: "flex-end" },
-  submitButton: { display: "inline-flex", alignItems: "center", gap: 7, padding: "8px 12px", borderRadius: 5, background: "#b91c1c", color: "#fff", fontWeight: 800 },
-  cancelButton: { padding: "7px 10px", border: "1px solid var(--hagon-border)", borderRadius: 5, background: "var(--hagon-bg)", color: "var(--hagon-text-main)", fontWeight: 700 },
-  error: { padding: 10, border: "1px solid rgba(185,28,28,.35)", borderRadius: 5, background: "rgba(185,28,28,.08)", color: "#b91c1c", fontSize: 12 },
+  submitButton: { display: "inline-flex", alignItems: "center", gap: 7, padding: "9px 14px", border: "1px solid var(--hagon-red)", borderRadius: 5, background: "var(--hagon-red)", color: "#fff", fontWeight: 800, cursor: "pointer" },
+  cancelButton: { padding: "7px 10px", border: "1px solid var(--hagon-border)", borderRadius: 5, background: "var(--hagon-bg)", color: "var(--hagon-text-main)", fontWeight: 700, cursor: "pointer" },
+  error: { padding: 11, border: "1px solid var(--hagon-border-red)", borderRadius: 5, background: "var(--hagon-red-subtle)", color: "var(--hagon-red-hover)", fontSize: 12 },
 };

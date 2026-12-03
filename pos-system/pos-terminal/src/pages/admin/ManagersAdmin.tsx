@@ -102,7 +102,7 @@ export default function ManagersAdmin() {
   };
 
   return (
-    <div style={styles.container}>
+    <div className="hagon-staff-admin" style={styles.container}>
       {loadError && (
         <div role="alert" style={styles.errorText}>
           {loadError}{" "}
@@ -145,7 +145,7 @@ export default function ManagersAdmin() {
       </div>
 
       {/* Navigation Tabs */}
-      <div style={styles.tabsRow}>
+      <div className="staff-tabs" style={styles.tabsRow}>
         <button
           style={{
             ...styles.tabBtn,
@@ -182,7 +182,7 @@ export default function ManagersAdmin() {
 
       {/* TAB 1: STAFF ACCOUNTS */}
       {activeTab === "staff" && (
-        <div style={styles.tableCard}>
+        <div className="staff-table-card" style={styles.tableCard}>
           {loading ? (
             <div style={styles.loadingWrap}>Loading team accounts...</div>
           ) : users.length === 0 ? (
@@ -236,7 +236,7 @@ export default function ManagersAdmin() {
 
                       <td style={styles.td}>
                         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                          <StoreIcon size={14} color="#60a5fa" />
+                          <StoreIcon size={14} color="var(--hagon-red-hover)" />
                           <span>{u.store_name || "Not assigned"}</span>
                         </div>
                       </td>
@@ -279,7 +279,7 @@ export default function ManagersAdmin() {
         <div style={styles.tabContent}>
           {showNewStore && (
             <form onSubmit={handleCreateStore} style={styles.inlineFormCard}>
-              <div style={{ fontWeight: 700, fontSize: 14, color: "#f8fafc", marginBottom: 8 }}>
+              <div style={{ fontWeight: 700, fontSize: 14, color: "var(--hagon-text-pure)", marginBottom: 8 }}>
                 Add New Store Branch
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
@@ -319,12 +319,12 @@ export default function ManagersAdmin() {
             </form>
           )}
 
-          <div style={styles.storesGrid}>
+          <div className="staff-stores-grid" style={styles.storesGrid}>
             {stores.map((s) => (
               <div key={s.id} style={styles.storeCard}>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                   <div style={styles.storeIconWrap}>
-                    <Building size={20} color="#3b82f6" />
+                    <Building size={20} color="var(--hagon-red-hover)" />
                   </div>
                   <div>
                     <div style={styles.storeCardTitle}>{s.name}</div>
@@ -344,7 +344,7 @@ export default function ManagersAdmin() {
       {/* TAB 3: ROLES & PERMISSIONS */}
       {activeTab === "roles" && (
         <div style={styles.tabContent}>
-          <div style={styles.rolesGrid}>
+          <div className="staff-roles-grid" style={styles.rolesGrid}>
             {[
               {
                 role: "Admin",
@@ -393,7 +393,7 @@ export default function ManagersAdmin() {
             ].map((r) => (
               <div key={r.role} style={styles.roleCard}>
                 <div style={styles.roleCardHeader}>
-                  <ShieldCheck size={20} color="#60a5fa" />
+                  <ShieldCheck size={20} color="var(--hagon-red-hover)" />
                   <span style={styles.roleCardTitle}>{r.role}</span>
                 </div>
                 <p style={styles.roleCardDesc}>{r.desc}</p>
@@ -430,7 +430,7 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     flexDirection: "column",
     gap: 20,
-    backgroundColor: "#09090b",
+    backgroundColor: "var(--hagon-bg)",
     minHeight: "100%",
   },
   topHeader: {
@@ -441,12 +441,12 @@ const styles: Record<string, React.CSSProperties> = {
   pageTitle: {
     fontSize: 22,
     fontWeight: 900,
-    color: "#f4f4f5",
+    color: "var(--hagon-text-main)",
     letterSpacing: "0.02em",
   },
   pageSubtitle: {
     fontSize: 12.5,
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
     marginTop: 2,
   },
   headerActions: {
@@ -457,9 +457,9 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#dc2626",
+    backgroundColor: "var(--hagon-red)",
     color: "#fff",
-    border: "1px solid #ef4444",
+    border: "1px solid var(--hagon-red-hover)",
     padding: "9px 16px",
     borderRadius: 6,
     fontSize: 12.5,
@@ -471,9 +471,9 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#18181b",
-    border: "1px solid #27272a",
-    color: "#f4f4f5",
+    backgroundColor: "var(--hagon-surface-2)",
+    border: "1px solid var(--hagon-border)",
+    color: "var(--hagon-text-main)",
     padding: "8px 14px",
     borderRadius: 6,
     fontSize: 12.5,
@@ -483,7 +483,7 @@ const styles: Record<string, React.CSSProperties> = {
   tabsRow: {
     display: "flex",
     gap: 8,
-    borderBottom: "1px solid #27272a",
+    borderBottom: "1px solid var(--hagon-border)",
     paddingBottom: 8,
   },
   tabBtn: {
@@ -493,21 +493,21 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "8px 14px",
     borderRadius: 6,
     background: "transparent",
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
     fontSize: 12.5,
     fontWeight: 600,
     border: "none",
     cursor: "pointer",
   },
   tabBtnActive: {
-    backgroundColor: "#18181b",
-    color: "#ef4444",
+    backgroundColor: "var(--hagon-surface-2)",
+    color: "var(--hagon-red-hover)",
     fontWeight: 700,
     borderBottom: "2px solid #dc2626",
   },
   tableCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
     overflow: "hidden",
   },
@@ -517,34 +517,34 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 12.5,
   },
   tableHeadRow: {
-    backgroundColor: "#18181b",
-    borderBottom: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-2)",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   th: {
     textAlign: "left",
     padding: "10px 14px",
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
     fontSize: 11,
     fontWeight: 800,
     letterSpacing: "0.04em",
   },
   tableRow: {
-    borderBottom: "1px solid #27272a",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   td: {
     padding: "11px 14px",
-    color: "#e4e4e7",
+    color: "var(--hagon-text-main)",
   },
   userName: {
     fontWeight: 700,
-    color: "#f4f4f5",
+    color: "var(--hagon-text-main)",
   },
   userJoined: {
     fontSize: 10.5,
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
   },
   userEmail: {
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
     fontFamily: "'JetBrains Mono', monospace",
     fontSize: 11.5,
   },
@@ -557,8 +557,8 @@ const styles: Record<string, React.CSSProperties> = {
     letterSpacing: "0.04em",
   },
   roleBadgeAdmin: {
-    backgroundColor: "rgba(220, 38, 38, 0.15)",
-    color: "#ef4444",
+    backgroundColor: "var(--hagon-red-subtle)",
+    color: "var(--hagon-red-hover)",
   },
   roleBadgeManager: {
     backgroundColor: "rgba(34, 197, 94, 0.12)",
@@ -580,7 +580,7 @@ const styles: Record<string, React.CSSProperties> = {
     display: "inline-flex",
     alignItems: "center",
     gap: 4,
-    color: "#ef4444",
+    color: "var(--hagon-red-hover)",
     fontSize: 11.5,
     fontWeight: 700,
   },
@@ -593,7 +593,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   toggleBtnDisable: {
     background: "rgba(239, 68, 68, 0.15)",
-    color: "#ef4444",
+    color: "var(--hagon-red-hover)",
     border: "1px solid rgba(239, 68, 68, 0.3)",
   },
   toggleBtnEnable: {
@@ -607,8 +607,8 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 16,
   },
   inlineFormCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
     padding: 16,
   },
@@ -616,22 +616,22 @@ const styles: Record<string, React.CSSProperties> = {
     display: "block",
     fontSize: 11,
     fontWeight: 700,
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
     marginBottom: 4,
   },
   input: {
-    backgroundColor: "#09090b",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-bg)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 6,
     padding: "8px 12px",
-    color: "#f4f4f5",
+    color: "var(--hagon-text-main)",
     fontSize: 12.5,
     outline: "none",
     width: "100%",
     boxSizing: "border-box",
   },
   errorText: {
-    color: "#ef4444",
+    color: "var(--hagon-red-hover)",
     fontSize: 11.5,
     marginTop: 8,
   },
@@ -641,8 +641,8 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 16,
   },
   storeCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
     padding: 16,
     display: "flex",
@@ -654,8 +654,8 @@ const styles: Record<string, React.CSSProperties> = {
     width: 38,
     height: 38,
     borderRadius: 8,
-    backgroundColor: "#18181b",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-2)",
+    border: "1px solid var(--hagon-border)",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
@@ -663,16 +663,16 @@ const styles: Record<string, React.CSSProperties> = {
   storeCardTitle: {
     fontSize: 14.5,
     fontWeight: 800,
-    color: "#f4f4f5",
+    color: "var(--hagon-text-main)",
   },
   storeCardLocation: {
     fontSize: 11.5,
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
   },
   storeCardMeta: {
     fontSize: 11,
-    color: "#71717a",
-    borderTop: "1px solid #27272a",
+    color: "var(--hagon-text-dark)",
+    borderTop: "1px solid var(--hagon-border)",
     paddingTop: 8,
   },
   rolesGrid: {
@@ -681,8 +681,8 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 16,
   },
   roleCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
     padding: 18,
     display: "flex",
@@ -697,18 +697,18 @@ const styles: Record<string, React.CSSProperties> = {
   roleCardTitle: {
     fontSize: 15,
     fontWeight: 800,
-    color: "#f4f4f5",
+    color: "var(--hagon-text-main)",
   },
   roleCardDesc: {
     fontSize: 12,
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
     lineHeight: 1.4,
   },
   permList: {
     display: "flex",
     flexDirection: "column",
     gap: 6,
-    borderTop: "1px solid #27272a",
+    borderTop: "1px solid var(--hagon-border)",
     paddingTop: 10,
   },
   permItem: {
@@ -716,21 +716,21 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
     gap: 8,
     fontSize: 11.5,
-    color: "#e4e4e7",
+    color: "var(--hagon-text-main)",
   },
   loadingWrap: {
     padding: 40,
     textAlign: "center",
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
   },
   emptyWrap: {
     padding: 40,
     textAlign: "center",
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
   },
   retryBtn: {
     marginLeft: 8,
-    color: "#f4f4f5",
+    color: "var(--hagon-text-main)",
     textDecoration: "underline",
     background: "transparent",
     cursor: "pointer",

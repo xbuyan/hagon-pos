@@ -245,7 +245,7 @@ export default function StockMonitoring() {
             <span style={styles.kpiLabel}>LOW STOCK ALERTS</span>
             <AlertTriangle size={14} color="#f59e0b" />
           </div>
-          <div style={{ ...styles.kpiValue, color: lowStockItems.length > 0 ? "#fbbf24" : "#94a3b8" }}>
+          <div style={{ ...styles.kpiValue, color: lowStockItems.length > 0 ? "#fbbf24" : "var(--hagon-text-muted)" }}>
             {lowStockItems.length}
           </div>
           <div style={styles.kpiSub}>Needs replenishment</div>
@@ -265,7 +265,7 @@ export default function StockMonitoring() {
             <span style={styles.kpiLabel}>OUT OF STOCK</span>
             <PackageX size={14} color="#ef4444" />
           </div>
-          <div style={{ ...styles.kpiValue, color: outOfStockItems.length > 0 ? "#f87171" : "#94a3b8" }}>
+          <div style={{ ...styles.kpiValue, color: outOfStockItems.length > 0 ? "#f87171" : "var(--hagon-text-muted)" }}>
             {outOfStockItems.length}
           </div>
           <div style={styles.kpiSub}>Immediate restock required</div>
@@ -285,7 +285,7 @@ export default function StockMonitoring() {
             <span style={styles.kpiLabel}>PENDING INSPECTION</span>
             <AlertTriangle size={14} color="#f59e0b" />
           </div>
-          <div style={{ ...styles.kpiValue, color: pendingInspectionItems.length > 0 ? "#fbbf24" : "#94a3b8" }}>
+          <div style={{ ...styles.kpiValue, color: pendingInspectionItems.length > 0 ? "#fbbf24" : "var(--hagon-text-muted)" }}>
             {pendingInspectionItems.length}
           </div>
           <div style={styles.kpiSub}>Held until quality sign-off</div>
@@ -312,7 +312,7 @@ export default function StockMonitoring() {
       {/* Filter and Search Bar */}
       <div style={styles.filterCard}>
         <div style={styles.searchWrap}>
-          <Search size={16} color="#94a3b8" />
+          <Search size={16} color="var(--hagon-text-muted)" />
           <input
             style={styles.searchInput}
             placeholder="Search by SKU, barcode, or product name..."
@@ -369,8 +369,8 @@ export default function StockMonitoring() {
           <div style={styles.loadingWrap}>Loading inventory data...</div>
         ) : filteredProducts.length === 0 ? (
           <div style={styles.emptyWrap}>
-            <Boxes size={40} color="#475569" />
-            <p style={{ marginTop: 10, color: "#94a3b8" }}>No products matched your search or filters.</p>
+            <Boxes size={40} color="var(--hagon-text-dark)" />
+            <p style={{ marginTop: 10, color: "var(--hagon-text-muted)" }}>No products matched your search or filters.</p>
           </div>
         ) : (
           <table style={styles.table}>
@@ -415,11 +415,11 @@ export default function StockMonitoring() {
                       </span>
                     </td>
 
-                    <td style={{ ...styles.td, textAlign: "right", color: "#94a3b8" }}>
+                    <td style={{ ...styles.td, textAlign: "right", color: "var(--hagon-text-muted)" }}>
                       {formatMoney(p.cost_cents)}
                     </td>
 
-                    <td style={{ ...styles.td, textAlign: "right", fontWeight: 700, color: "#f8fafc" }}>
+                    <td style={{ ...styles.td, textAlign: "right", fontWeight: 700, color: "var(--hagon-text-pure)" }}>
                       {formatMoney(p.price_cents)}
                     </td>
 
@@ -448,7 +448,7 @@ export default function StockMonitoring() {
                       </span>
                     </td>
 
-                    <td style={{ ...styles.td, textAlign: "center", color: "#64748b" }}>
+                    <td style={{ ...styles.td, textAlign: "center", color: "var(--hagon-text-dark)" }}>
                       {p.reorder_level}
                     </td>
 
@@ -547,7 +547,7 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     flexDirection: "column",
     gap: 20,
-    backgroundColor: "#09090b",
+    backgroundColor: "var(--hagon-bg)",
     minHeight: "100%",
   },
   topHeader: {
@@ -558,12 +558,12 @@ const styles: Record<string, React.CSSProperties> = {
   pageTitle: {
     fontSize: 22,
     fontWeight: 900,
-    color: "#f4f4f5",
+    color: "var(--hagon-text-pure)",
     letterSpacing: "0.02em",
   },
   pageSubtitle: {
     fontSize: 12.5,
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
     marginTop: 2,
   },
   headerActions: {
@@ -574,23 +574,23 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#dc2626",
+    backgroundColor: "var(--hagon-primary)",
     color: "#fff",
-    border: "1px solid #ef4444",
+    border: "1px solid var(--hagon-primary-hover)",
     padding: "9px 16px",
     borderRadius: 6,
     fontSize: 12.5,
     fontWeight: 800,
     cursor: "pointer",
-    boxShadow: "0 4px 14px rgba(220, 38, 38, 0.4)",
+    boxShadow: "0 4px 14px rgba(32, 163, 152, 0.22)",
   },
   btnSecondary: {
     display: "flex",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#18181b",
-    border: "1px solid #27272a",
-    color: "#f4f4f5",
+    backgroundColor: "var(--hagon-surface-2)",
+    border: "1px solid var(--hagon-border)",
+    color: "var(--hagon-text-pure)",
     padding: "9px 14px",
     borderRadius: 6,
     fontSize: 12.5,
@@ -612,8 +612,8 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
   },
   kpiCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
     padding: "16px 18px",
     display: "flex",
@@ -622,24 +622,24 @@ const styles: Record<string, React.CSSProperties> = {
     cursor: "pointer",
   },
   kpiCardActive: {
-    borderColor: "#ef4444",
-    backgroundColor: "rgba(220, 38, 38, 0.1)",
+    borderColor: "var(--hagon-primary)",
+    backgroundColor: "var(--hagon-primary-soft)",
   },
   kpiLabel: {
     fontSize: 10.5,
     fontWeight: 800,
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
     letterSpacing: "0.06em",
   },
   kpiValue: {
     fontSize: 24,
     fontWeight: 900,
-    color: "#f4f4f5",
+    color: "var(--hagon-text-pure)",
     fontFamily: "'JetBrains Mono', monospace",
   },
   kpiSub: {
     fontSize: 11.5,
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
   },
   alertBanner: {
     display: "flex",
@@ -663,8 +663,8 @@ const styles: Record<string, React.CSSProperties> = {
     cursor: "pointer",
   },
   filterCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
     padding: 16,
     display: "flex",
@@ -674,15 +674,15 @@ const styles: Record<string, React.CSSProperties> = {
   searchWrap: {
     display: "flex",
     alignItems: "center",
-    backgroundColor: "#09090b",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-bg)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 6,
     padding: "0 12px",
   },
   searchInput: {
     backgroundColor: "transparent",
     border: "none",
-    color: "#f4f4f5",
+    color: "var(--hagon-text-pure)",
     padding: "9px 10px",
     fontSize: 13,
     outline: "none",
@@ -694,7 +694,7 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
     flexWrap: "wrap",
     gap: 12,
-    borderTop: "1px solid #27272a",
+    borderTop: "1px solid var(--hagon-border)",
     paddingTop: 10,
   },
   filterItem: {
@@ -705,12 +705,12 @@ const styles: Record<string, React.CSSProperties> = {
   filterLabel: {
     fontSize: 11,
     fontWeight: 700,
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
   },
   select: {
-    backgroundColor: "#09090b",
-    border: "1px solid #27272a",
-    color: "#f4f4f5",
+    backgroundColor: "var(--hagon-bg)",
+    border: "1px solid var(--hagon-border)",
+    color: "var(--hagon-text-pure)",
     borderRadius: 6,
     padding: "6px 10px",
     fontSize: 12,
@@ -721,9 +721,9 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 6,
   },
   btnPill: {
-    backgroundColor: "#18181b",
-    border: "1px solid #27272a",
-    color: "#a1a1aa",
+    backgroundColor: "var(--hagon-surface-2)",
+    border: "1px solid var(--hagon-border)",
+    color: "var(--hagon-text-muted)",
     padding: "5px 12px",
     borderRadius: 4,
     fontSize: 11.5,
@@ -731,14 +731,14 @@ const styles: Record<string, React.CSSProperties> = {
     cursor: "pointer",
   },
   btnPillActive: {
-    backgroundColor: "#dc2626",
+    backgroundColor: "var(--hagon-primary)",
     color: "#fff",
-    borderColor: "#ef4444",
+    borderColor: "var(--hagon-primary-hover)",
     fontWeight: 700,
   },
   tableCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
     overflow: "hidden",
   },
@@ -748,50 +748,50 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 12.5,
   },
   tableHeadRow: {
-    backgroundColor: "#18181b",
-    borderBottom: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-2)",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   th: {
     textAlign: "left",
     padding: "10px 14px",
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
     fontSize: 11,
     fontWeight: 800,
     letterSpacing: "0.04em",
   },
   tableRow: {
-    borderBottom: "1px solid #27272a",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   td: {
     padding: "10px 14px",
-    color: "#e4e4e7",
+    color: "var(--hagon-text-main)",
   },
   skuText: {
     fontFamily: "'JetBrains Mono', monospace",
     fontWeight: 800,
-    color: "#f4f4f5",
+    color: "var(--hagon-text-pure)",
     fontSize: 12,
   },
   barcodeText: {
     fontSize: 10.5,
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
     fontFamily: "'JetBrains Mono', monospace",
   },
   prodName: {
     fontWeight: 700,
-    color: "#f4f4f5",
+    color: "var(--hagon-text-pure)",
   },
   unitText: {
     fontSize: 10.5,
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
   },
   catBadge: {
-    backgroundColor: "#18181b",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-2)",
+    border: "1px solid var(--hagon-border)",
     padding: "2px 7px",
     borderRadius: 4,
     fontSize: 10.5,
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
     fontWeight: 600,
   },
   statusGood: {
@@ -827,8 +827,8 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 700,
   },
   statusInactive: {
-    backgroundColor: "#18181b",
-    color: "#71717a",
+    backgroundColor: "var(--hagon-surface-2)",
+    color: "var(--hagon-text-dark)",
     padding: "2px 7px",
     borderRadius: 4,
     fontSize: 10.5,
@@ -843,9 +843,9 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     alignItems: "center",
     gap: 4,
-    backgroundColor: "rgba(220, 38, 38, 0.15)",
-    border: "1px solid rgba(220, 38, 38, 0.3)",
-    color: "#ef4444",
+    backgroundColor: "var(--hagon-primary-soft)",
+    border: "1px solid var(--hagon-border-strong)",
+    color: "var(--hagon-primary)",
     padding: "4px 8px",
     borderRadius: 4,
     fontSize: 11,
@@ -853,9 +853,9 @@ const styles: Record<string, React.CSSProperties> = {
     cursor: "pointer",
   },
   actionBtnEdit: {
-    backgroundColor: "#18181b",
-    border: "1px solid #27272a",
-    color: "#f4f4f5",
+    backgroundColor: "var(--hagon-surface-2)",
+    border: "1px solid var(--hagon-border)",
+    color: "var(--hagon-text-pure)",
     width: 28,
     height: 28,
     borderRadius: 4,
@@ -879,7 +879,7 @@ const styles: Record<string, React.CSSProperties> = {
   loadingWrap: {
     padding: 40,
     textAlign: "center",
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
   },
   emptyWrap: {
     padding: 60,

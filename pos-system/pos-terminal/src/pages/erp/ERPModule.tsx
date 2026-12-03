@@ -101,8 +101,8 @@ function FieldControl({ field, value, onChange, options }: {
   options?: { value: string; label: string }[];
 }) {
   const controlStyle: React.CSSProperties = {
-    width: "100%", boxSizing: "border-box", border: "1px solid #3f3f46", borderRadius: 6,
-    background: "#09090b", color: "#f4f4f5", padding: "10px 11px", font: "inherit", fontSize: 13,
+    width: "100%", boxSizing: "border-box", border: "1px solid var(--hagon-border-strong)", borderRadius: 6,
+    background: "var(--hagon-bg)", color: "var(--hagon-text-main)", padding: "10px 11px", font: "inherit", fontSize: 13,
   };
   if (field.type === "select") {
     return <select style={controlStyle} required={field.required} value={value} onChange={(event) => onChange(event.target.value)}>
@@ -363,45 +363,45 @@ function MaintenanceWorkspace() {
   </div>;
 }
 
-function Metric({ label, value, tone = "#f4f4f5" }: { label: string; value: React.ReactNode; tone?: string }) {
+function Metric({ label, value, tone = "var(--hagon-text-main)" }: { label: string; value: React.ReactNode; tone?: string }) {
   return <div style={styles.metric}><div style={styles.metricLabel}>{label}</div><div style={{ ...styles.metricValue, color: tone }}>{value}</div></div>;
 }
 
 const styles: Record<string, React.CSSProperties> = {
-  page: { minHeight: "100vh", padding: 28, background: "#09090b", color: "#f4f4f5" },
+  page: { minHeight: "100vh", padding: 28, background: "var(--hagon-bg)", color: "var(--hagon-text-main)" },
   header: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 18, marginBottom: 22, flexWrap: "wrap" },
-  eyebrow: { color: "#a1a1aa", textTransform: "uppercase", fontSize: 11, fontWeight: 800, marginBottom: 8 },
-  title: { margin: 0, color: "#fafafa", fontSize: 28, fontWeight: 800 },
-  subtitle: { margin: "8px 0 0", color: "#a1a1aa", fontSize: 13, maxWidth: 640, lineHeight: 1.5 },
+  eyebrow: { color: "var(--hagon-text-muted)", textTransform: "uppercase", fontSize: 11, fontWeight: 800, marginBottom: 8 },
+  title: { margin: 0, color: "var(--hagon-text-pure)", fontSize: 28, fontWeight: 800 },
+  subtitle: { margin: "8px 0 0", color: "var(--hagon-text-muted)", fontSize: 13, maxWidth: 640, lineHeight: 1.5 },
   headerActions: { display: "flex", alignItems: "center", gap: 8 },
-  iconButton: { display: "grid", placeItems: "center", width: 38, height: 38, color: "#d4d4d8", background: "#18181b", border: "1px solid #3f3f46", borderRadius: 6, cursor: "pointer" },
-  primaryButton: { display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 38, padding: "0 13px", border: "1px solid #b91c1c", borderRadius: 6, background: "#dc2626", color: "white", cursor: "pointer", fontWeight: 700, fontSize: 12 },
-  secondaryButton: { display: "inline-flex", alignItems: "center", justifyContent: "center", minHeight: 38, padding: "0 13px", border: "1px solid #3f3f46", borderRadius: 6, background: "#18181b", color: "#d4d4d8", cursor: "pointer", fontWeight: 600, fontSize: 12 },
+  iconButton: { display: "grid", placeItems: "center", width: 38, height: 38, color: "var(--hagon-text-main)", background: "var(--hagon-surface-2)", border: "1px solid var(--hagon-border-strong)", borderRadius: 6, cursor: "pointer" },
+  primaryButton: { display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 38, padding: "0 13px", border: "1px solid #b91c1c", borderRadius: 6, background: "var(--hagon-red)", color: "white", cursor: "pointer", fontWeight: 700, fontSize: 12 },
+  secondaryButton: { display: "inline-flex", alignItems: "center", justifyContent: "center", minHeight: 38, padding: "0 13px", border: "1px solid var(--hagon-border-strong)", borderRadius: 6, background: "var(--hagon-surface-2)", color: "var(--hagon-text-main)", cursor: "pointer", fontWeight: 600, fontSize: 12 },
   metrics: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10, marginBottom: 18 },
-  metric: { minHeight: 84, padding: "15px 16px", border: "1px solid #27272a", borderRadius: 8, background: "#121215" },
-  metricLabel: { color: "#a1a1aa", fontSize: 11, fontWeight: 700, textTransform: "uppercase" },
+  metric: { minHeight: 84, padding: "15px 16px", border: "1px solid var(--hagon-border)", borderRadius: 8, background: "var(--hagon-surface-1)" },
+  metricLabel: { color: "var(--hagon-text-muted)", fontSize: 11, fontWeight: 700, textTransform: "uppercase" },
   metricValue: { marginTop: 9, fontSize: 23, fontWeight: 800, overflowWrap: "anywhere" },
-  panel: { border: "1px solid #27272a", borderRadius: 8, background: "#121215", padding: 16, marginBottom: 16 },
+  panel: { border: "1px solid var(--hagon-border)", borderRadius: 8, background: "var(--hagon-surface-1)", padding: 16, marginBottom: 16 },
   panelHeading: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, margin: "12px 0 14px" },
-  sectionTitle: { margin: 0, fontSize: 16, fontWeight: 750, color: "#f4f4f5" },
-  sectionSubtitle: { margin: "5px 0 0", color: "#a1a1aa", fontSize: 12 },
-  tabs: { display: "flex", gap: 4, overflowX: "auto", borderBottom: "1px solid #27272a", margin: "-2px -2px 14px", paddingBottom: 8 },
-  tab: { display: "inline-flex", alignItems: "center", gap: 7, flexShrink: 0, border: "1px solid transparent", borderRadius: 6, padding: "8px 10px", background: "transparent", color: "#a1a1aa", font: "inherit", fontSize: 12, fontWeight: 700, cursor: "pointer" },
-  activeTab: { color: "#f4f4f5", background: "#27272a", borderColor: "#3f3f46" },
-  tabCount: { color: "#a1a1aa", fontSize: 10, fontVariantNumeric: "tabular-nums" },
+  sectionTitle: { margin: 0, fontSize: 16, fontWeight: 750, color: "var(--hagon-text-main)" },
+  sectionSubtitle: { margin: "5px 0 0", color: "var(--hagon-text-muted)", fontSize: 12 },
+  tabs: { display: "flex", gap: 4, overflowX: "auto", borderBottom: "1px solid var(--hagon-border)", margin: "-2px -2px 14px", paddingBottom: 8 },
+  tab: { display: "inline-flex", alignItems: "center", gap: 7, flexShrink: 0, border: "1px solid transparent", borderRadius: 6, padding: "8px 10px", background: "transparent", color: "var(--hagon-text-muted)", font: "inherit", fontSize: 12, fontWeight: 700, cursor: "pointer" },
+  activeTab: { color: "var(--hagon-text-main)", background: "var(--hagon-border)", borderColor: "var(--hagon-border-strong)" },
+  tabCount: { color: "var(--hagon-text-muted)", fontSize: 10, fontVariantNumeric: "tabular-nums" },
   tableWrap: { width: "100%", overflowX: "auto" },
   table: { width: "100%", borderCollapse: "collapse", minWidth: 680, textAlign: "left" },
-  th: { padding: "10px 12px", borderBottom: "1px solid #3f3f46", color: "#a1a1aa", fontSize: 10, fontWeight: 800, textTransform: "uppercase", whiteSpace: "nowrap" },
-  td: { padding: "12px", borderBottom: "1px solid #27272a", color: "#e4e4e7", fontSize: 12, maxWidth: 280, overflowWrap: "anywhere" },
-  emptyState: { padding: "28px 14px", textAlign: "center", color: "#a1a1aa", fontSize: 13 },
-  formPanel: { padding: 14, margin: "0 0 15px", border: "1px solid #3f3f46", borderRadius: 7, background: "#18181b" },
+  th: { padding: "10px 12px", borderBottom: "1px solid var(--hagon-border-strong)", color: "var(--hagon-text-muted)", fontSize: 10, fontWeight: 800, textTransform: "uppercase", whiteSpace: "nowrap" },
+  td: { padding: "12px", borderBottom: "1px solid var(--hagon-border)", color: "var(--hagon-text-main)", fontSize: 12, maxWidth: 280, overflowWrap: "anywhere" },
+  emptyState: { padding: "28px 14px", textAlign: "center", color: "var(--hagon-text-muted)", fontSize: 13 },
+  formPanel: { padding: 14, margin: "0 0 15px", border: "1px solid var(--hagon-border-strong)", borderRadius: 7, background: "var(--hagon-surface-2)" },
   formGrid: { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12, marginTop: 14 },
-  fieldLabel: { display: "flex", flexDirection: "column", gap: 6, color: "#d4d4d8", fontSize: 11, fontWeight: 700 },
-  input: { width: "100%", boxSizing: "border-box", border: "1px solid #3f3f46", borderRadius: 6, background: "#09090b", color: "#f4f4f5", padding: "10px 11px", font: "inherit", fontSize: 13 },
+  fieldLabel: { display: "flex", flexDirection: "column", gap: 6, color: "var(--hagon-text-main)", fontSize: 11, fontWeight: 700 },
+  input: { width: "100%", boxSizing: "border-box", border: "1px solid var(--hagon-border-strong)", borderRadius: 6, background: "var(--hagon-bg)", color: "var(--hagon-text-main)", padding: "10px 11px", font: "inherit", fontSize: 13 },
   formActions: { display: "flex", alignItems: "flex-end", gridColumn: "1 / -1" },
-  completePanel: { display: "flex", alignItems: "end", flexWrap: "wrap", gap: 12, padding: 14, margin: "0 0 14px", border: "1px solid #3f3f46", borderRadius: 7, background: "#18181b" },
+  completePanel: { display: "flex", alignItems: "end", flexWrap: "wrap", gap: 12, padding: 14, margin: "0 0 14px", border: "1px solid var(--hagon-border-strong)", borderRadius: 7, background: "var(--hagon-surface-2)" },
   error: { padding: "10px 12px", marginBottom: 12, border: "1px solid rgba(239,68,68,.4)", borderRadius: 6, background: "rgba(127,29,29,.22)", color: "#fecaca", fontSize: 12 },
-  textAction: { padding: "6px 8px", border: "1px solid #3f3f46", borderRadius: 5, background: "#27272a", color: "#f4f4f5", fontSize: 11, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" },
-  muted: { color: "#71717a", fontSize: 11 },
-  backLink: { display: "inline-flex", alignItems: "center", gap: 7, color: "#d4d4d8", textDecoration: "none", fontSize: 13 },
+  textAction: { padding: "6px 8px", border: "1px solid var(--hagon-border-strong)", borderRadius: 5, background: "var(--hagon-border)", color: "var(--hagon-text-main)", fontSize: 11, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" },
+  muted: { color: "var(--hagon-text-dark)", fontSize: 11 },
+  backLink: { display: "inline-flex", alignItems: "center", gap: 7, color: "var(--hagon-text-main)", textDecoration: "none", fontSize: 13 },
 };

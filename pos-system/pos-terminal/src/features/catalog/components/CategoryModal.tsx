@@ -33,7 +33,7 @@ export default function CategoryModal({ onClose, onSave }: Props) {
       <div style={styles.modalBox}>
         <div style={styles.header}>
           <div style={styles.headerLeft}>
-            <Tag size={18} color="#3b82f6" />
+            <Tag size={18} color="var(--hagon-red)" />
             <h2 style={styles.title}>New Product Category</h2>
           </div>
           <button style={styles.closeBtn} onClick={onClose} disabled={submitting}>
@@ -72,7 +72,7 @@ export default function CategoryModal({ onClose, onSave }: Props) {
 
 const styles: Record<string, React.CSSProperties> = {
   modalBox: {
-    backgroundColor: "#111827",
+    backgroundColor: "var(--hagon-surface-1)",
     border: "1px solid #1f2937",
     borderRadius: 14,
     width: "100%",
@@ -86,7 +86,7 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
     padding: "16px 20px",
     borderBottom: "1px solid #1f2937",
-    backgroundColor: "#151e2e",
+    backgroundColor: "var(--hagon-surface-2)",
   },
   headerLeft: {
     display: "flex",
@@ -96,14 +96,14 @@ const styles: Record<string, React.CSSProperties> = {
   title: {
     fontSize: 15,
     fontWeight: 700,
-    color: "#f8fafc",
+    color: "var(--hagon-text-pure)",
   },
   closeBtn: {
     width: 30,
     height: 30,
     borderRadius: 6,
-    background: "#1f2937",
-    color: "#9ca3af",
+    background: "var(--hagon-border)",
+    color: "var(--hagon-text-muted)",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
@@ -122,14 +122,14 @@ const styles: Record<string, React.CSSProperties> = {
   label: {
     fontSize: 12,
     fontWeight: 600,
-    color: "#cbd5e1",
+    color: "var(--hagon-text-main)",
   },
   input: {
-    backgroundColor: "#141c2c",
+    backgroundColor: "var(--hagon-bg)",
     border: "1px solid #28374f",
     borderRadius: 8,
     padding: "9px 12px",
-    color: "#f8fafc",
+    color: "var(--hagon-text-pure)",
     fontSize: 13,
     outline: "none",
   },
@@ -148,14 +148,14 @@ const styles: Record<string, React.CSSProperties> = {
     marginTop: 6,
   },
   cancelBtn: {
-    backgroundColor: "#1e293b",
-    color: "#cbd5e1",
+    backgroundColor: "var(--hagon-surface-3)",
+    color: "var(--hagon-text-main)",
     padding: "8px 16px",
     borderRadius: 8,
     fontSize: 13,
   },
   submitBtn: {
-    backgroundColor: "#dc2626",
+    backgroundColor: "var(--hagon-primary)",
     color: "#fff",
     fontWeight: 600,
     padding: "8px 18px",

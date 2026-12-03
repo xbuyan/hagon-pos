@@ -104,7 +104,7 @@ export default function Customers() {
 
         <div style={styles.kpiCard}>
           <div style={styles.kpiLabel}>TOTAL CREDIT OUTSTANDING</div>
-          <div style={{ ...styles.kpiValue, color: "#ef4444" }}>
+          <div style={{ ...styles.kpiValue, color: "var(--hagon-red-hover)" }}>
             {formatMoney(customers.reduce((s, c) => s + c.balance_cents, 0))}
           </div>
           <div style={styles.kpiSub}>Outstanding balance</div>
@@ -112,7 +112,7 @@ export default function Customers() {
 
         <div style={styles.kpiCard}>
           <div style={styles.kpiLabel}>VIP MEMBERS</div>
-          <div style={{ ...styles.kpiValue, color: "#dc2626" }}>
+          <div style={{ ...styles.kpiValue, color: "var(--hagon-red)" }}>
             {customers.filter((c) => c.vip_level === "vip" || c.vip_level === "gold").length}
           </div>
           <div style={styles.kpiSub}>Gold &amp; VIP tiers</div>
@@ -121,7 +121,7 @@ export default function Customers() {
 
       {/* Search */}
       <div style={styles.searchCard}>
-        <Search size={16} color="#71717a" />
+        <Search size={16} color="var(--hagon-text-dark)" />
         <input
           style={styles.searchInput}
           placeholder="Search by customer name, phone number, or email..."
@@ -157,7 +157,7 @@ export default function Customers() {
             {filtered.map((c) => (
               <tr key={c.id} style={styles.tableRow}>
                 <td style={styles.td}>
-                  <div style={{ fontWeight: 700, color: "#ffffff" }}>{c.name}</div>
+                  <div style={{ fontWeight: 700, color: "var(--hagon-text-pure)" }}>{c.name}</div>
                 </td>
                 <td style={styles.td}>{c.phone}</td>
                 <td style={styles.td}>{c.email || "—"}</td>
@@ -172,7 +172,7 @@ export default function Customers() {
                 <td style={{ ...styles.td, textAlign: "right" }}>
                   {formatMoney(c.credit_limit_cents)}
                 </td>
-                <td style={{ ...styles.td, textAlign: "right", fontWeight: 700, color: c.balance_cents > 0 ? "#f87171" : "#a1a1aa" }}>
+                <td style={{ ...styles.td, textAlign: "right", fontWeight: 700, color: c.balance_cents > 0 ? "var(--hagon-red-hover)" : "var(--hagon-text-muted)" }}>
                   {formatMoney(c.balance_cents)}
                 </td>
               </tr>
@@ -276,19 +276,19 @@ const styles: Record<string, React.CSSProperties> = {
   pageTitle: {
     fontSize: 22,
     fontWeight: 900,
-    color: "#ffffff",
+    color: "var(--hagon-text-pure)",
   },
   pageSubtitle: {
     fontSize: 13,
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
     marginTop: 2,
   },
   btnPrimary: {
     display: "flex",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#dc2626",
-    color: "#fff",
+    backgroundColor: "var(--hagon-red)",
+    color: "var(--hagon-text-pure)",
     padding: "10px 18px",
     borderRadius: 8,
     fontSize: 13,
@@ -296,8 +296,8 @@ const styles: Record<string, React.CSSProperties> = {
     boxShadow: "0 4px 14px rgba(220, 38, 38, 0.4)",
   },
   btnSecondary: {
-    backgroundColor: "#1f1f23",
-    color: "#d4d4d8",
+    backgroundColor: "var(--hagon-surface-2)",
+    color: "var(--hagon-text-main)",
     padding: "9px 16px",
     borderRadius: 8,
     fontSize: 13,
@@ -308,8 +308,8 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 16,
   },
   kpiCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 12,
     padding: "18px 20px",
     display: "flex",
@@ -319,22 +319,22 @@ const styles: Record<string, React.CSSProperties> = {
   kpiLabel: {
     fontSize: 11,
     fontWeight: 800,
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
     letterSpacing: "0.06em",
   },
   kpiValue: {
     fontSize: 22,
     fontWeight: 900,
-    color: "#ffffff",
+    color: "var(--hagon-text-pure)",
     fontFamily: "'JetBrains Mono', monospace",
   },
   kpiSub: {
     fontSize: 11.5,
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
   },
   searchCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
     padding: "0 12px",
     display: "flex",
@@ -344,14 +344,14 @@ const styles: Record<string, React.CSSProperties> = {
     backgroundColor: "transparent",
     border: "none",
     padding: "10px 12px",
-    color: "#ffffff",
+    color: "var(--hagon-text-pure)",
     fontSize: 13,
     outline: "none",
     width: "100%",
   },
   tableCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 12,
     overflow: "hidden",
   },
@@ -369,22 +369,22 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
   },
   tableHeadRow: {
-    backgroundColor: "#18181c",
-    borderBottom: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-2)",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   th: {
     textAlign: "left",
     padding: "12px 16px",
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
     fontSize: 11.5,
     fontWeight: 700,
   },
   tableRow: {
-    borderBottom: "1px solid #1f1f24",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   td: {
     padding: "12px 16px",
-    color: "#d4d4d8",
+    color: "var(--hagon-text-main)",
   },
   pointsBadge: {
     display: "inline-flex",
@@ -398,16 +398,16 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 800,
   },
   tierBadge: {
-    backgroundColor: "#1f1f23",
-    color: "#ffffff",
+    backgroundColor: "var(--hagon-surface-2)",
+    color: "var(--hagon-text-pure)",
     padding: "2px 6px",
     borderRadius: 4,
     fontSize: 10,
     fontWeight: 800,
   },
   modalBox: {
-    backgroundColor: "#0d0d10",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-0)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 16,
     width: "100%",
     maxWidth: 440,
@@ -418,15 +418,15 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: "space-between",
     alignItems: "center",
     padding: "16px 20px",
-    backgroundColor: "#141417",
-    borderBottom: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   closeBtn: {
     width: 32,
     height: 32,
     borderRadius: 6,
-    backgroundColor: "#1f1f23",
-    color: "#a1a1aa",
+    backgroundColor: "var(--hagon-surface-2)",
+    color: "var(--hagon-text-muted)",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
@@ -441,15 +441,15 @@ const styles: Record<string, React.CSSProperties> = {
     display: "block",
     fontSize: 11.5,
     fontWeight: 700,
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
     marginBottom: 4,
   },
   input: {
-    backgroundColor: "#141417",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
     padding: "9px 12px",
-    color: "#ffffff",
+    color: "var(--hagon-text-pure)",
     fontSize: 13,
     outline: "none",
     width: "100%",

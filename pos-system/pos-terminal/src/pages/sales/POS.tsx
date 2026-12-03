@@ -129,7 +129,7 @@ export default function POS() {
   });
 
   return (
-    <div style={styles.posContainer}>
+    <div style={styles.posContainer} className="pos-page">
       {/* LEFT: Catalog and Product Selection */}
       <div style={styles.catalogSection}>
         {/* Search & Barcode bar */}
@@ -412,7 +412,7 @@ const styles: Record<string, React.CSSProperties> = {
     flexDirection: "column",
     padding: "16px 20px",
     overflowY: "auto",
-    borderRight: "1px solid #27272a",
+    borderRight: "1px solid var(--hagon-border)",
   },
   searchBarRow: {
     marginBottom: 12,
@@ -421,7 +421,7 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     alignItems: "center",
     backgroundColor: "#18181b",
-    border: "1px solid #27272a",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
     overflow: "hidden",
   },
@@ -457,7 +457,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   catPill: {
     backgroundColor: "#18181b",
-    border: "1px solid #27272a",
+    border: "1px solid var(--hagon-border)",
     color: "#a1a1aa",
     padding: "6px 14px",
     borderRadius: 6,
@@ -484,7 +484,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   productCard: {
     backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
     padding: "12px",
     display: "flex",
@@ -569,14 +569,14 @@ const styles: Record<string, React.CSSProperties> = {
     backgroundColor: "#121215",
     padding: "16px 18px",
     flexShrink: 0,
-    borderLeft: "1px solid #27272a",
+    borderLeft: "1px solid var(--hagon-border)",
   },
   cartHeader: {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
     paddingBottom: 12,
-    borderBottom: "1px solid #27272a",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   cartTitle: {
     fontSize: 15,
@@ -609,7 +609,7 @@ const styles: Record<string, React.CSSProperties> = {
     height: 32,
     borderRadius: 6,
     background: "#18181b",
-    border: "1px solid #27272a",
+    border: "1px solid var(--hagon-border)",
     color: "#a1a1aa",
     display: "flex",
     alignItems: "center",
@@ -622,7 +622,7 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 8,
     padding: "8px 0",
     overflowX: "auto",
-    borderBottom: "1px solid #27272a",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   recallBtn: {
     display: "flex",
@@ -630,7 +630,7 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 4,
     background: "#18181b",
     color: "#ef4444",
-    border: "1px solid #27272a",
+    border: "1px solid var(--hagon-border)",
     padding: "4px 8px",
     borderRadius: 4,
     fontSize: 11,
@@ -660,7 +660,7 @@ const styles: Record<string, React.CSSProperties> = {
     height: 52,
     borderRadius: 10,
     background: "#18181b",
-    border: "1px solid #27272a",
+    border: "1px solid var(--hagon-border)",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
@@ -672,7 +672,7 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "9px 10px",
     borderRadius: 6,
     background: "#18181b",
-    border: "1px solid #27272a",
+    border: "1px solid var(--hagon-border)",
     gap: 8,
   },
   lineInfo: {
@@ -693,7 +693,7 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
     backgroundColor: "#09090b",
     borderRadius: 6,
-    border: "1px solid #27272a",
+    border: "1px solid var(--hagon-border)",
   },
   stepBtn: {
     width: 24,
@@ -732,7 +732,7 @@ const styles: Record<string, React.CSSProperties> = {
     cursor: "pointer",
   },
   cartFooter: {
-    borderTop: "1px solid #27272a",
+    borderTop: "1px solid var(--hagon-border)",
     paddingTop: 12,
     display: "flex",
     flexDirection: "column",

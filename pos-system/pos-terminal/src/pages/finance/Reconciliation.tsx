@@ -138,7 +138,7 @@ export default function Reconciliation() {
 
         <div style={styles.kpiCard}>
           <div style={styles.kpiLabel}>Needs attention</div>
-          <div style={{ ...styles.kpiValue, color: failed.length > 0 ? "#dc2626" : "#71717a" }}>
+          <div style={{ ...styles.kpiValue, color: failed.length > 0 ? "var(--hagon-red)" : "var(--hagon-text-dark)" }}>
             {failed.length}
           </div>
           <div style={styles.kpiSub}>Failed uploads and conflicts</div>
@@ -148,10 +148,10 @@ export default function Reconciliation() {
       {/* Settlement Breakdown Table */}
       <div style={styles.panelCard}>
         <div style={styles.panelHeader}>
-          <div style={{ fontWeight: 800, fontSize: 16, color: "#ffffff" }}>
+          <div style={{ fontWeight: 800, fontSize: 16, color: "var(--hagon-text-pure)" }}>
             Payment totals
           </div>
-          <div style={{ fontSize: 12, color: "#a1a1aa" }}>
+          <div style={{ fontSize: 12, color: "var(--hagon-text-muted)" }}>
             POS totals by payment method. Provider statements are not connected, so settlements cannot be compared here yet.
           </div>
         </div>
@@ -167,11 +167,11 @@ export default function Reconciliation() {
           </thead>
           <tbody>
             <tr style={styles.tableRow}>
-              <td style={{ ...styles.td, fontWeight: 700, color: "#ffffff" }}>Cash Register Till</td>
+              <td style={{ ...styles.td, fontWeight: 700, color: "var(--hagon-text-pure)" }}>Cash Register Till</td>
               <td style={{ ...styles.td, textAlign: "right", fontFamily: "'JetBrains Mono', monospace" }}>
                 {formatMoney(cashSales)}
               </td>
-              <td style={{ ...styles.td, textAlign: "right", color: "#a1a1aa" }}>
+              <td style={{ ...styles.td, textAlign: "right", color: "var(--hagon-text-muted)" }}>
                 Not connected
               </td>
               <td style={{ ...styles.td, textAlign: "center" }}>
@@ -180,11 +180,11 @@ export default function Reconciliation() {
             </tr>
 
             <tr style={styles.tableRow}>
-              <td style={{ ...styles.td, fontWeight: 700, color: "#ffffff" }}>M-Pesa Mobile Settlement</td>
+              <td style={{ ...styles.td, fontWeight: 700, color: "var(--hagon-text-pure)" }}>M-Pesa Mobile Settlement</td>
               <td style={{ ...styles.td, textAlign: "right", fontFamily: "'JetBrains Mono', monospace" }}>
                 {formatMoney(mpesaSales)}
               </td>
-              <td style={{ ...styles.td, textAlign: "right", color: "#a1a1aa" }}>
+              <td style={{ ...styles.td, textAlign: "right", color: "var(--hagon-text-muted)" }}>
                 Not connected
               </td>
               <td style={{ ...styles.td, textAlign: "center" }}>
@@ -193,11 +193,11 @@ export default function Reconciliation() {
             </tr>
 
             <tr style={styles.tableRow}>
-              <td style={{ ...styles.td, fontWeight: 700, color: "#ffffff" }}>Card Terminal (Visa / MC)</td>
+              <td style={{ ...styles.td, fontWeight: 700, color: "var(--hagon-text-pure)" }}>Card Terminal (Visa / MC)</td>
               <td style={{ ...styles.td, textAlign: "right", fontFamily: "'JetBrains Mono', monospace" }}>
                 {formatMoney(cardSales)}
               </td>
-              <td style={{ ...styles.td, textAlign: "right", color: "#a1a1aa" }}>
+              <td style={{ ...styles.td, textAlign: "right", color: "var(--hagon-text-muted)" }}>
                 Not connected
               </td>
               <td style={{ ...styles.td, textAlign: "center" }}>
@@ -211,16 +211,16 @@ export default function Reconciliation() {
       {/* Offline Sync Queue Details */}
       <div style={styles.panelCard}>
         <div style={styles.panelHeader}>
-          <div style={{ fontWeight: 800, fontSize: 16, color: "#ffffff" }}>
+          <div style={{ fontWeight: 800, fontSize: 16, color: "var(--hagon-text-pure)" }}>
             Offline activity
           </div>
-          <div style={{ fontSize: 12, color: "#a1a1aa" }}>
+          <div style={{ fontSize: 12, color: "var(--hagon-text-muted)" }}>
             Waiting uploads from terminal {OfflineEngine.getTerminalId()}
           </div>
         </div>
 
         {queue.length === 0 ? (
-          <div style={{ padding: 40, textAlign: "center", color: "#71717a" }}>
+          <div style={{ padding: 40, textAlign: "center", color: "var(--hagon-text-dark)" }}>
             No operations currently queued in offline storage.
           </div>
         ) : (
@@ -247,7 +247,7 @@ export default function Reconciliation() {
                     <td style={styles.td}>
                       <span style={styles.entityBadge}>{item.entity_type}</span>
                     </td>
-                    <td style={{ ...styles.td, fontFamily: "'JetBrains Mono', monospace", color: "#ffffff" }}>
+                    <td style={{ ...styles.td, fontFamily: "'JetBrains Mono', monospace", color: "var(--hagon-text-pure)" }}>
                       {item.idempotency_key}
                     </td>
                     <td style={styles.td}>
@@ -279,7 +279,7 @@ const styles: Record<string, React.CSSProperties> = {
     flexDirection: "column",
     gap: 20,
     minHeight: "100%",
-    background: "linear-gradient(180deg, #2a1418 0, #1a1113 380px, #130f11 100%)",
+    background: "var(--hagon-bg)",
   },
   topHeader: {
     display: "flex",
@@ -289,11 +289,11 @@ const styles: Record<string, React.CSSProperties> = {
   pageTitle: {
     fontSize: 24,
     fontWeight: 750,
-    color: "#ffffff",
+    color: "var(--hagon-text-pure)",
   },
   pageSubtitle: {
     fontSize: 13,
-    color: "#c5aeb1",
+    color: "var(--hagon-text-muted)",
     marginTop: 2,
   },
   headerActions: {
@@ -304,8 +304,8 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#b42332",
-    color: "#fff",
+    backgroundColor: "var(--hagon-red)",
+    color: "var(--hagon-text-pure)",
     padding: "10px 16px",
     borderRadius: 9,
     fontSize: 13,
@@ -317,23 +317,23 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#24171a",
-    color: "#e5d6d8",
+    backgroundColor: "var(--hagon-surface-2)",
+    color: "var(--hagon-text-main)",
     padding: "9px 14px",
     borderRadius: 9,
     fontSize: 13,
     cursor: "pointer",
   },
-  syncMessage: { padding: "10px 13px", border: "1px solid #593038", borderRadius: 8, background: "#241519", color: "#f0dfe1", fontSize: 12.5 },
+  syncMessage: { padding: "10px 13px", border: "1px solid #593038", borderRadius: 8, background: "var(--hagon-surface-1)", color: "var(--hagon-text-main)", fontSize: 12.5 },
   conflictTag: { backgroundColor: "rgba(239, 68, 68, 0.15)", color: "#fca5a5", padding: "4px 8px", borderRadius: 4, fontSize: 10, fontWeight: 800 },
-  uncomparedTag: { backgroundColor: "#2b2022", color: "#d2bfc2", padding: "4px 8px", borderRadius: 6, fontSize: 10.5, fontWeight: 650 },
+  uncomparedTag: { backgroundColor: "var(--hagon-surface-2)", color: "var(--hagon-text-muted)", padding: "4px 8px", borderRadius: 6, fontSize: 10.5, fontWeight: 650 },
   kpiGrid: {
     display: "grid",
     gridTemplateColumns: "repeat(4, 1fr)",
     gap: 16,
   },
   kpiCard: {
-    backgroundColor: "#211619",
+    backgroundColor: "var(--hagon-surface-1)",
     border: "1px solid #42252b",
     borderRadius: 12,
     padding: "18px 20px",
@@ -344,29 +344,29 @@ const styles: Record<string, React.CSSProperties> = {
   kpiLabel: {
     fontSize: 11,
     fontWeight: 800,
-    color: "#c3a9ad",
+    color: "var(--hagon-text-muted)",
     letterSpacing: "0.01em",
     textTransform: "none",
   },
   kpiValue: {
     fontSize: 22,
     fontWeight: 900,
-    color: "#ffffff",
+    color: "var(--hagon-text-pure)",
     fontFamily: "'JetBrains Mono', monospace",
   },
   kpiSub: {
     fontSize: 11.5,
-    color: "#bea9ac",
+    color: "var(--hagon-text-muted)",
   },
   panelCard: {
-    backgroundColor: "#1b1315",
+    backgroundColor: "var(--hagon-surface-1)",
     border: "1px solid #42252b",
     borderRadius: 12,
     overflow: "hidden",
   },
   panelHeader: {
     padding: "16px 20px",
-    backgroundColor: "#27171b",
+    backgroundColor: "var(--hagon-surface-2)",
     borderBottom: "1px solid #42252b",
   },
   table: {
@@ -375,13 +375,13 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
   },
   tableHeadRow: {
-    backgroundColor: "#211619",
+    backgroundColor: "var(--hagon-surface-1)",
     borderBottom: "1px solid #42252b",
   },
   th: {
     textAlign: "left",
     padding: "12px 16px",
-    color: "#c3a9ad",
+    color: "var(--hagon-text-muted)",
     fontSize: 11.5,
     fontWeight: 700,
   },
@@ -390,7 +390,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   td: {
     padding: "12px 16px",
-    color: "#eadfe0",
+    color: "var(--hagon-text-main)",
   },
   matchedTag: {
     display: "inline-block",
@@ -411,8 +411,8 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 800,
   },
   entityBadge: {
-    backgroundColor: "#2a1b1f",
-    color: "#f4e9ea",
+    backgroundColor: "var(--hagon-surface-2)",
+    color: "var(--hagon-text-main)",
     padding: "2px 8px",
     borderRadius: 4,
     fontSize: 11,

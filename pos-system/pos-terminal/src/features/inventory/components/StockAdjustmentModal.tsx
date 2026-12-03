@@ -58,7 +58,7 @@ export default function StockAdjustmentModal({
       <div style={styles.modalBox}>
         <div style={styles.header}>
           <div style={styles.headerLeft}>
-            <Layers size={18} color="#10b981" />
+            <Layers size={18} color="var(--hagon-primary)" />
             <div>
               <h2 style={styles.title}>Quick Stock Adjustment</h2>
               <div style={styles.subtitle}>Restock inventory or record stock shrinkage/adjustments</div>
@@ -136,7 +136,7 @@ export default function StockAdjustmentModal({
               </div>
               <div style={{ ...styles.previewRow, borderTop: "1px solid #233148", paddingTop: 8, marginTop: 4 }}>
                 <span>New Stock Level:</span>
-                <strong style={{ fontSize: 16, color: "#60a5fa" }}>{resultingQty} {selectedProduct.unit || "pcs"}</strong>
+                <strong style={{ fontSize: 16, color: "var(--hagon-primary)" }}>{resultingQty} {selectedProduct.unit || "pcs"}</strong>
               </div>
             </div>
           )}
@@ -159,7 +159,7 @@ export default function StockAdjustmentModal({
 
 const styles: Record<string, React.CSSProperties> = {
   modalBox: {
-    backgroundColor: "#111827",
+    backgroundColor: "var(--hagon-surface-1)",
     border: "1px solid #1f2937",
     borderRadius: 16,
     width: "100%",
@@ -173,7 +173,7 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
     padding: "16px 20px",
     borderBottom: "1px solid #1f2937",
-    backgroundColor: "#151e2e",
+    backgroundColor: "var(--hagon-surface-2)",
   },
   headerLeft: {
     display: "flex",
@@ -183,18 +183,18 @@ const styles: Record<string, React.CSSProperties> = {
   title: {
     fontSize: 16,
     fontWeight: 700,
-    color: "#f8fafc",
+    color: "var(--hagon-text-pure)",
   },
   subtitle: {
     fontSize: 12,
-    color: "#94a3b8",
+    color: "var(--hagon-text-muted)",
   },
   closeBtn: {
     width: 32,
     height: 32,
     borderRadius: 8,
-    background: "#1f2937",
-    color: "#9ca3af",
+    background: "var(--hagon-border)",
+    color: "var(--hagon-text-muted)",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
@@ -217,9 +217,9 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 6,
     padding: "10px",
     borderRadius: 8,
-    background: "#161f30",
+    background: "var(--hagon-surface-2)",
     border: "1px solid #233148",
-    color: "#94a3b8",
+    color: "var(--hagon-text-muted)",
     fontSize: 12,
     fontWeight: 600,
   },
@@ -241,29 +241,29 @@ const styles: Record<string, React.CSSProperties> = {
   label: {
     fontSize: 12,
     fontWeight: 600,
-    color: "#cbd5e1",
+    color: "var(--hagon-text-main)",
   },
   select: {
-    backgroundColor: "#141c2c",
+    backgroundColor: "var(--hagon-bg)",
     border: "1px solid #28374f",
     borderRadius: 8,
     padding: "9px 12px",
-    color: "#f8fafc",
+    color: "var(--hagon-text-pure)",
     fontSize: 13,
     outline: "none",
   },
   input: {
-    backgroundColor: "#141c2c",
+    backgroundColor: "var(--hagon-bg)",
     border: "1px solid #28374f",
     borderRadius: 8,
     padding: "9px 12px",
-    color: "#f8fafc",
+    color: "var(--hagon-text-pure)",
     fontSize: 15,
     fontWeight: 600,
     outline: "none",
   },
   previewBox: {
-    backgroundColor: "#141c2c",
+    backgroundColor: "var(--hagon-bg)",
     border: "1px solid #1e293b",
     borderRadius: 10,
     padding: 12,
@@ -275,7 +275,7 @@ const styles: Record<string, React.CSSProperties> = {
   previewRow: {
     display: "flex",
     justifyContent: "space-between",
-    color: "#cbd5e1",
+    color: "var(--hagon-text-main)",
   },
   errorBox: {
     backgroundColor: "rgba(239, 68, 68, 0.15)",
@@ -292,14 +292,14 @@ const styles: Record<string, React.CSSProperties> = {
     marginTop: 8,
   },
   cancelBtn: {
-    backgroundColor: "#1e293b",
-    color: "#cbd5e1",
+    backgroundColor: "var(--hagon-surface-3)",
+    color: "var(--hagon-text-main)",
     padding: "10px 18px",
     borderRadius: 8,
     fontSize: 13,
   },
   submitBtn: {
-    backgroundColor: "#10b981",
+    backgroundColor: "var(--hagon-primary)",
     color: "#fff",
     fontWeight: 600,
     padding: "10px 20px",

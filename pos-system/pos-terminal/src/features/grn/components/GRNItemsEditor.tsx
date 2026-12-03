@@ -77,7 +77,7 @@ export default function GRNItemsEditor({ items, products, onAddItem, onUpdateIte
             </td>
             <td style={styles.center}><input aria-label={`Expected quantity (${item.product_mode === "manual" ? item.manual_unit : products.find((product) => product.id === item.product_id)?.unit || "pcs"})`} type="number" min="0" step="1" style={styles.numberInput} value={item.expected_qty} onChange={(event) => onUpdateItem(index, { expected_qty: Number.parseInt(event.target.value, 10) || 0 })} /></td>
             <td style={styles.center}><input aria-label={`Received quantity (${item.product_mode === "manual" ? item.manual_unit : products.find((product) => product.id === item.product_id)?.unit || "pcs"})`} type="number" min={item.damaged_qty + item.rejected_qty} step="1" style={{ ...styles.numberInput, color: "#10b981", fontWeight: 700 }} value={item.received_qty} onChange={(event) => onUpdateItem(index, { received_qty: Math.max(item.damaged_qty + item.rejected_qty, Number.parseInt(event.target.value, 10) || 0) })} /></td>
-            <td style={styles.center}><input aria-label="Damaged quantity" type="number" min="0" max={Math.max(0, item.received_qty - item.rejected_qty)} style={{ ...styles.numberInput, color: item.damaged_qty > 0 ? "#ef4444" : "#a1a1aa" }} value={item.damaged_qty} onChange={(event) => onUpdateItem(index, { damaged_qty: Math.min(Math.max(0, item.received_qty - item.rejected_qty), Number.parseInt(event.target.value, 10) || 0) })} /></td>
+            <td style={styles.center}><input aria-label="Damaged quantity" type="number" min="0" max={Math.max(0, item.received_qty - item.rejected_qty)} style={{ ...styles.numberInput, color: item.damaged_qty > 0 ? "#ef4444" : "var(--hagon-text-muted)" }} value={item.damaged_qty} onChange={(event) => onUpdateItem(index, { damaged_qty: Math.min(Math.max(0, item.received_qty - item.rejected_qty), Number.parseInt(event.target.value, 10) || 0) })} /></td>
             <td style={styles.center}><input aria-label="Rejected quantity" type="number" min="0" max={Math.max(0, item.received_qty - item.damaged_qty)} style={styles.numberInput} value={item.rejected_qty} onChange={(event) => onUpdateItem(index, { rejected_qty: Math.min(Math.max(0, item.received_qty - item.damaged_qty), Number.parseInt(event.target.value, 10) || 0) })} /></td>
             <td style={styles.center}><input aria-label="Free quantity" type="number" min="0" style={styles.numberInput} value={item.free_qty} onChange={(event) => onUpdateItem(index, { free_qty: Number.parseInt(event.target.value, 10) || 0 })} /></td>
             <td style={styles.right}><input aria-label="Unit cost" type="number" min="0" step="0.01" style={{ ...styles.numberInput, width: 80, textAlign: "right" }} value={item.unit_cost_cents / 100} onChange={(event) => onUpdateItem(index, { unit_cost_cents: Math.round(Number(event.target.value || 0) * 100) })} /></td>
@@ -91,18 +91,18 @@ export default function GRNItemsEditor({ items, products, onAddItem, onUpdateIte
 }
 
 const styles: Record<string, React.CSSProperties> = {
-  section: { backgroundColor: "#121215", border: "1px solid #27272a", borderRadius: 10, padding: 14 },
+  section: { backgroundColor: "var(--hagon-surface-1)", border: "1px solid var(--hagon-border)", borderRadius: 10, padding: 14 },
   header: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 8 },
-  title: { fontSize: 13, fontWeight: 700, color: "#ffffff" },
-  description: { color: "#a1a1aa", fontSize: 11, marginTop: 3 },
+  title: { fontSize: 13, fontWeight: 700, color: "var(--hagon-text-pure)" },
+  description: { color: "var(--hagon-text-muted)", fontSize: 11, marginTop: 3 },
   addButton: { background: "transparent", color: "#ef4444", fontSize: 12, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" },
-  empty: { color: "#a1a1aa", padding: "12px 4px", fontSize: 12 },
+  empty: { color: "var(--hagon-text-muted)", padding: "12px 4px", fontSize: 12 },
   tableWrap: { overflowX: "auto" },
-  smallInput: { width: "100%", minWidth: 90, backgroundColor: "#141417", border: "1px solid #27272a", borderRadius: 6, padding: "7px 8px", color: "#ffffff", fontSize: 11 },
+  smallInput: { width: "100%", minWidth: 90, backgroundColor: "var(--hagon-surface-1)", border: "1px solid var(--hagon-border)", borderRadius: 6, padding: "7px 8px", color: "var(--hagon-text-pure)", fontSize: 11 },
   manualFields: { display: "grid", gap: 5, marginTop: 6 },
-  numberInput: { width: 68, backgroundColor: "#141417", border: "1px solid #27272a", borderRadius: 6, padding: "7px 6px", color: "#ffffff", fontSize: 11, textAlign: "center" },
+  numberInput: { width: 68, backgroundColor: "var(--hagon-surface-1)", border: "1px solid var(--hagon-border)", borderRadius: 6, padding: "7px 6px", color: "var(--hagon-text-pure)", fontSize: 11, textAlign: "center" },
   center: { textAlign: "center" },
   right: { textAlign: "right" },
-  rightStrong: { textAlign: "right", fontWeight: 700, color: "#ffffff" },
+  rightStrong: { textAlign: "right", fontWeight: 700, color: "var(--hagon-text-pure)" },
   removeButton: { background: "transparent", color: "#ef4444", cursor: "pointer", fontSize: 16 },
 };

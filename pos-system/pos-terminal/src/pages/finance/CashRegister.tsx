@@ -165,10 +165,10 @@ export default function CashRegister() {
         <div style={styles.closedBanner}>
           <AlertTriangle size={24} color="#f59e0b" />
           <div style={{ flex: 1 }}>
-            <div style={{ fontWeight: 800, fontSize: 16, color: "#ffffff" }}>
+            <div style={{ fontWeight: 800, fontSize: 16, color: "var(--hagon-text-pure)" }}>
               Cash Till Register is Currently Closed
             </div>
-            <div style={{ color: "#a1a1aa", fontSize: 13, marginTop: 2 }}>
+            <div style={{ color: "var(--hagon-text-muted)", fontSize: 13, marginTop: 2 }}>
               Open a new shift session with an opening cash float to begin recording drawer cash sales.
             </div>
           </div>
@@ -215,7 +215,7 @@ export default function CashRegister() {
 
           {/* Quick Drawer Actions Bar */}
           <div style={styles.quickBar}>
-            <span style={{ fontSize: 12, fontWeight: 700, color: "#a1a1aa" }}>QUICK DRAWER ACTIONS:</span>
+            <span style={{ fontSize: 12, fontWeight: 700, color: "var(--hagon-text-muted)" }}>QUICK DRAWER ACTIONS:</span>
             <div style={{ display: "flex", gap: 10 }}>
               <button
                 style={styles.actionPillIn}
@@ -255,10 +255,10 @@ export default function CashRegister() {
           {/* Drawer Movements Ledger Table */}
           <div style={styles.tableCard}>
             <div style={styles.tableCardHeader}>
-              <div style={{ fontWeight: 800, fontSize: 15, color: "#ffffff" }}>
+              <div style={{ fontWeight: 800, fontSize: 15, color: "var(--hagon-text-pure)" }}>
                 Active Till Cash Movements Log
               </div>
-              <div style={{ fontSize: 12, color: "#a1a1aa" }}>
+              <div style={{ fontSize: 12, color: "var(--hagon-text-muted)" }}>
                 Shift opened at {new Date(activeSession.opened_at).toLocaleTimeString()} by {activeSession.cashier_name}
               </div>
             </div>
@@ -292,7 +292,7 @@ export default function CashRegister() {
                           {m.type.replace("_", " ")}
                         </span>
                       </td>
-                      <td style={{ ...styles.td, color: "#ffffff", fontWeight: 600 }}>
+                      <td style={{ ...styles.td, color: "var(--hagon-text-pure)", fontWeight: 600 }}>
                         {m.reason}
                       </td>
                       <td style={styles.td}>{m.created_by}</td>
@@ -411,7 +411,7 @@ export default function CashRegister() {
             <div style={styles.modalHeader}>
               <div>
                 <div style={{ fontWeight: 800, fontSize: 16 }}>Close Till Shift &amp; Reconcile</div>
-                <div style={{ fontSize: 11, color: "#a1a1aa" }}>Count actual physical cash in drawer</div>
+                <div style={{ fontSize: 11, color: "var(--hagon-text-muted)" }}>Count actual physical cash in drawer</div>
               </div>
               <button style={styles.closeBtn} onClick={() => setShowCloseModal(false)}>
                 <X size={18} />
@@ -420,8 +420,8 @@ export default function CashRegister() {
             <form onSubmit={handleCloseTill} style={styles.modalBody}>
               <div style={styles.reconcileBox}>
                 <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <span style={{ color: "#a1a1aa" }}>Expected Drawer Cash:</span>
-                  <strong style={{ color: "#ffffff", fontFamily: "'JetBrains Mono', monospace" }}>
+                  <span style={{ color: "var(--hagon-text-muted)" }}>Expected Drawer Cash:</span>
+                  <strong style={{ color: "var(--hagon-text-pure)", fontFamily: "'JetBrains Mono', monospace" }}>
                     {formatMoney(expectedCents)}
                   </strong>
                 </div>
@@ -505,11 +505,11 @@ const styles: Record<string, React.CSSProperties> = {
   pageTitle: {
     fontSize: 22,
     fontWeight: 900,
-    color: "#ffffff",
+    color: "var(--hagon-text-pure)",
   },
   pageSubtitle: {
     fontSize: 13,
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
     marginTop: 2,
   },
   headerActions: {
@@ -520,8 +520,8 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#dc2626",
-    color: "#fff",
+    backgroundColor: "var(--hagon-red)",
+    color: "var(--hagon-text-pure)",
     padding: "10px 18px",
     borderRadius: 8,
     fontSize: 13,
@@ -532,7 +532,7 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#18181b",
+    backgroundColor: "var(--hagon-surface-2)",
     border: "1px solid #dc2626",
     color: "#ef4444",
     padding: "10px 16px",
@@ -541,14 +541,14 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 700,
   },
   btnSecondary: {
-    backgroundColor: "#1f1f23",
-    color: "#d4d4d8",
+    backgroundColor: "var(--hagon-surface-2)",
+    color: "var(--hagon-text-main)",
     padding: "9px 16px",
     borderRadius: 8,
     fontSize: 13,
   },
   closedBanner: {
-    backgroundColor: "#121215",
+    backgroundColor: "var(--hagon-surface-1)",
     border: "1px solid rgba(245, 158, 11, 0.35)",
     borderRadius: 12,
     padding: "20px 24px",
@@ -562,8 +562,8 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 16,
   },
   kpiCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 12,
     padding: "18px 20px",
     display: "flex",
@@ -573,28 +573,28 @@ const styles: Record<string, React.CSSProperties> = {
   kpiLabel: {
     fontSize: 11,
     fontWeight: 800,
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
     letterSpacing: "0.06em",
   },
   kpiValue: {
     fontSize: 22,
     fontWeight: 900,
-    color: "#ffffff",
+    color: "var(--hagon-text-pure)",
     fontFamily: "'JetBrains Mono', monospace",
   },
   kpiValueHighlight: {
     fontSize: 24,
     fontWeight: 900,
-    color: "#dc2626",
+    color: "var(--hagon-red)",
     fontFamily: "'JetBrains Mono', monospace",
   },
   kpiSub: {
     fontSize: 11.5,
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
   },
   quickBar: {
-    backgroundColor: "#141417",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 10,
     padding: "12px 18px",
     display: "flex",
@@ -638,15 +638,15 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 700,
   },
   tableCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 12,
     overflow: "hidden",
   },
   tableCardHeader: {
     padding: "16px 20px",
-    backgroundColor: "#16161a",
-    borderBottom: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   table: {
     width: "100%",
@@ -654,22 +654,22 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 13,
   },
   tableHeadRow: {
-    backgroundColor: "#18181c",
-    borderBottom: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-2)",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   th: {
     textAlign: "left",
     padding: "12px 16px",
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
     fontSize: 11.5,
     fontWeight: 700,
   },
   tableRow: {
-    borderBottom: "1px solid #1f1f24",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   td: {
     padding: "12px 16px",
-    color: "#d4d4d8",
+    color: "var(--hagon-text-main)",
   },
   moveTypeBadge: {
     display: "inline-block",
@@ -679,8 +679,8 @@ const styles: Record<string, React.CSSProperties> = {
     fontWeight: 800,
   },
   modalBox: {
-    backgroundColor: "#0d0d10",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-0)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 16,
     width: "100%",
     maxWidth: 440,
@@ -691,15 +691,15 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: "space-between",
     alignItems: "center",
     padding: "16px 20px",
-    backgroundColor: "#141417",
-    borderBottom: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   closeBtn: {
     width: 32,
     height: 32,
     borderRadius: 6,
-    backgroundColor: "#1f1f23",
-    color: "#a1a1aa",
+    backgroundColor: "var(--hagon-surface-2)",
+    color: "var(--hagon-text-muted)",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
@@ -714,15 +714,15 @@ const styles: Record<string, React.CSSProperties> = {
     display: "block",
     fontSize: 11.5,
     fontWeight: 700,
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
     marginBottom: 6,
   },
   inputLarge: {
-    backgroundColor: "#141417",
+    backgroundColor: "var(--hagon-surface-1)",
     border: "1px solid #dc2626",
     borderRadius: 8,
     padding: "12px 14px",
-    color: "#ffffff",
+    color: "var(--hagon-text-pure)",
     fontSize: 18,
     fontWeight: 800,
     fontFamily: "'JetBrains Mono', monospace",
@@ -731,11 +731,11 @@ const styles: Record<string, React.CSSProperties> = {
     boxSizing: "border-box",
   },
   input: {
-    backgroundColor: "#141417",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
     padding: "10px 12px",
-    color: "#ffffff",
+    color: "var(--hagon-text-pure)",
     fontSize: 13,
     outline: "none",
     width: "100%",
@@ -743,15 +743,15 @@ const styles: Record<string, React.CSSProperties> = {
   },
   helpText: {
     fontSize: 11,
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
     marginTop: 4,
     display: "block",
   },
   reconcileBox: {
-    backgroundColor: "#141417",
+    backgroundColor: "var(--hagon-surface-1)",
     padding: 14,
     borderRadius: 10,
-    border: "1px solid #27272a",
+    border: "1px solid var(--hagon-border)",
   },
   varianceBar: {
     display: "flex",

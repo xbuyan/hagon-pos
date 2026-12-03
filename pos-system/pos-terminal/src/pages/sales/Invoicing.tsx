@@ -148,7 +148,7 @@ export default function Invoicing() {
 
         <div style={styles.kpiCard}>
           <div style={styles.kpiLabel}>AVERAGE BASKET SIZE</div>
-          <div style={{ ...styles.kpiValue, color: "#60a5fa" }}>{formatMoney(avgBasketCents)}</div>
+          <div style={{ ...styles.kpiValue, color: "var(--hagon-primary)" }}>{formatMoney(avgBasketCents)}</div>
           <div style={styles.kpiSub}>Per customer checkout</div>
         </div>
 
@@ -160,7 +160,7 @@ export default function Invoicing() {
 
         <div style={styles.kpiCard}>
           <div style={styles.kpiLabel}>VOIDS &amp; RETURNS</div>
-          <div style={{ ...styles.kpiValue, color: voidedCount > 0 ? "#f87171" : "#94a3b8" }}>
+          <div style={{ ...styles.kpiValue, color: voidedCount > 0 ? "#f87171" : "var(--hagon-text-muted)" }}>
             {voidedCount}
           </div>
           <div style={styles.kpiSub}>Reversed transactions</div>
@@ -190,7 +190,7 @@ export default function Invoicing() {
           <div style={styles.loadingWrap}>Loading sales invoices...</div>
         ) : filteredSales.length === 0 ? (
           <div style={styles.emptyWrap}>
-            <FileText size={40} color="#475569" />
+            <FileText size={40} color="var(--hagon-text-dark)" />
             <p style={{ marginTop: 10, color: "#94a3b8" }}>No invoices found matching your filters.</p>
           </div>
         ) : (
@@ -234,10 +234,10 @@ export default function Invoicing() {
                     </td>
 
                     <td style={styles.td}>
-                      <div style={{ fontWeight: 600, color: "#f1f5f9" }}>
+                      <div style={{ fontWeight: 600, color: "var(--hagon-text-pure)" }}>
                         {sale.cashier_name || "Cashier"}
                       </div>
-                      <div style={{ fontSize: 11, color: "#64748b" }}>
+                      <div style={{ fontSize: 11, color: "var(--hagon-text-dark)" }}>
                         {sale.store_name || "Main Store"}
                       </div>
                     </td>
@@ -245,20 +245,20 @@ export default function Invoicing() {
                     <td style={styles.td}>
                       {sale.customer_name ? (
                         <div>
-                          <div style={{ color: "#e2e8f0" }}>{sale.customer_name}</div>
+                          <div style={{ color: "var(--hagon-text-main)" }}>{sale.customer_name}</div>
                           {sale.customer_phone && (
-                            <div style={{ fontSize: 11, color: "#64748b" }}>{sale.customer_phone}</div>
+                            <div style={{ fontSize: 11, color: "var(--hagon-text-dark)" }}>{sale.customer_phone}</div>
                           )}
                         </div>
                       ) : (
-                        <span style={{ color: "#64748b" }}>Walk-in</span>
+                        <span style={{ color: "var(--hagon-text-dark)" }}>Walk-in</span>
                       )}
                     </td>
 
                     <td style={styles.td}>
                       <div style={styles.paymentTag}>
                         {sale.payment_method === "cash" && <Banknote size={14} color="#34d399" />}
-                        {sale.payment_method === "mpesa" && <Smartphone size={14} color="#60a5fa" />}
+                        {sale.payment_method === "mpesa" && <Smartphone size={14} color="var(--hagon-primary)" />}
                         {sale.payment_method === "card" && <CreditCard size={14} color="#f59e0b" />}
                         <span style={{ textTransform: "uppercase" }}>{sale.payment_method}</span>
                       </div>
@@ -349,11 +349,12 @@ export default function Invoicing() {
 
 const styles: Record<string, React.CSSProperties> = {
   container: {
-    padding: "24px 32px",
+    padding: "22px 28px",
     display: "flex",
     flexDirection: "column",
-    gap: 20,
-    backgroundColor: "#09090b",
+    gap: 18,
+    backgroundColor: "var(--hagon-bg)",
+    color: "var(--hagon-text-main)",
     minHeight: "100%",
   },
   topHeader: {
@@ -368,94 +369,103 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    minHeight: 38,
-    padding: "0 14px",
-    border: "1px solid #ef4444",
+    minHeight: 40,
+    padding: "0 16px",
+    border: "1px solid var(--hagon-primary)",
     borderRadius: 6,
-    background: "#dc2626",
+    background: "var(--hagon-primary)",
     color: "#ffffff",
     fontSize: 12,
-    fontWeight: 800,
+    fontWeight: 750,
     cursor: "pointer",
+    transition: "background .15s ease, transform .15s ease",
   },
   pageTitle: {
     fontSize: 22,
-    fontWeight: 900,
-    color: "#f4f4f5",
-    letterSpacing: "0.02em",
+    fontWeight: 800,
+    color: "var(--hagon-text-pure)",
+    letterSpacing: "-0.02em",
+    margin: 0,
   },
   pageSubtitle: {
     fontSize: 12.5,
-    color: "#71717a",
-    marginTop: 2,
+    color: "var(--hagon-text-muted)",
+    marginTop: 5,
   },
   kpiGrid: {
     display: "grid",
-    gridTemplateColumns: "repeat(4, 1fr)",
-    gap: 16,
+    gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
+    gap: 14,
   },
   kpiCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
     padding: "16px 18px",
     display: "flex",
     flexDirection: "column",
-    gap: 4,
+    gap: 5,
+    minWidth: 0,
   },
   kpiLabel: {
-    fontSize: 10.5,
+    fontSize: 10,
     fontWeight: 800,
-    color: "#71717a",
-    letterSpacing: "0.06em",
+    color: "var(--hagon-text-muted)",
+    letterSpacing: "0.075em",
   },
   kpiValue: {
     fontSize: 24,
-    fontWeight: 900,
-    color: "#f4f4f5",
+    fontWeight: 850,
+    color: "var(--hagon-text-pure)",
     fontFamily: "'JetBrains Mono', monospace",
+    letterSpacing: "-0.035em",
   },
   kpiSub: {
     fontSize: 11.5,
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
   },
   tableCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
-    overflow: "hidden",
+    overflowX: "auto",
+    overflowY: "hidden",
   },
   table: {
     width: "100%",
+    minWidth: 940,
     borderCollapse: "collapse",
     fontSize: 12.5,
   },
   tableHeadRow: {
-    backgroundColor: "#18181b",
-    borderBottom: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-2)",
+    borderBottom: "1px solid var(--hagon-border-strong)",
   },
   th: {
     textAlign: "left",
-    padding: "10px 14px",
-    color: "#a1a1aa",
-    fontSize: 11,
+    padding: "11px 14px",
+    color: "var(--hagon-text-muted)",
+    fontSize: 10.5,
     fontWeight: 800,
-    letterSpacing: "0.04em",
+    letterSpacing: "0.055em",
+    whiteSpace: "nowrap",
   },
   tableRow: {
-    borderBottom: "1px solid #27272a",
-    transition: "background-color 0.15s ease",
+    borderBottom: "1px solid var(--hagon-border)",
+    transition: "background-color .15s ease",
   },
   td: {
-    padding: "11px 14px",
-    color: "#e4e4e7",
+    padding: "12px 14px",
+    color: "var(--hagon-text-main)",
+    whiteSpace: "nowrap",
   },
   tdReceipt: {
-    padding: "11px 14px",
+    padding: "12px 14px",
+    whiteSpace: "nowrap",
   },
   receiptLink: {
     background: "transparent",
-    color: "#ef4444",
+    color: "var(--hagon-primary)",
     fontFamily: "'JetBrains Mono', monospace",
     fontWeight: 800,
     fontSize: 12.5,
@@ -467,28 +477,28 @@ const styles: Record<string, React.CSSProperties> = {
     display: "inline-flex",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#18181b",
-    border: "1px solid #27272a",
-    padding: "3px 8px",
-    borderRadius: 4,
-    fontSize: 11,
+    backgroundColor: "var(--hagon-surface-2)",
+    border: "1px solid var(--hagon-border)",
+    padding: "4px 8px",
+    borderRadius: 5,
+    fontSize: 10.5,
     fontWeight: 700,
-    color: "#e4e4e7",
+    color: "var(--hagon-text-main)",
   },
   totalCentsText: {
     fontFamily: "'JetBrains Mono', monospace",
     fontWeight: 800,
-    color: "#f4f4f5",
-    fontSize: 13.5,
+    color: "var(--hagon-text-pure)",
+    fontSize: 13,
   },
   statusBadge: {
     display: "inline-block",
-    padding: "2px 7px",
+    padding: "4px 8px",
     borderRadius: 4,
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: 800,
     textTransform: "uppercase",
-    letterSpacing: "0.04em",
+    letterSpacing: "0.045em",
   },
   statusCompleted: {
     backgroundColor: "rgba(34, 197, 94, 0.12)",
@@ -496,7 +506,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   statusVoided: {
     backgroundColor: "rgba(239, 68, 68, 0.15)",
-    color: "#ef4444",
+    color: "#f87171",
   },
   statusRefunded: {
     backgroundColor: "rgba(234, 179, 8, 0.12)",
@@ -511,44 +521,45 @@ const styles: Record<string, React.CSSProperties> = {
   actionBtnPrimary: {
     display: "flex",
     alignItems: "center",
-    gap: 4,
-    backgroundColor: "#18181b",
-    border: "1px solid #27272a",
-    color: "#f4f4f5",
-    padding: "5px 10px",
-    borderRadius: 4,
-    fontSize: 11.5,
+    gap: 5,
+    backgroundColor: "var(--hagon-surface-2)",
+    border: "1px solid var(--hagon-border-strong)",
+    color: "var(--hagon-text-main)",
+    padding: "6px 10px",
+    borderRadius: 5,
+    fontSize: 11,
     fontWeight: 700,
     cursor: "pointer",
   },
   actionBtnReturn: {
-    backgroundColor: "rgba(234, 179, 8, 0.12)",
+    backgroundColor: "rgba(234, 179, 8, 0.10)",
     color: "#facc15",
     border: "1px solid rgba(234, 179, 8, 0.25)",
-    width: 28,
-    height: 28,
-    borderRadius: 4,
+    width: 29,
+    height: 29,
+    borderRadius: 5,
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
     cursor: "pointer",
   },
   actionBtnVoid: {
-    backgroundColor: "rgba(239, 68, 68, 0.15)",
-    color: "#ef4444",
-    border: "1px solid rgba(239, 68, 68, 0.3)",
-    width: 28,
-    height: 28,
-    borderRadius: 4,
+    backgroundColor: "rgba(239, 68, 68, 0.10)",
+    color: "#f87171",
+    border: "1px solid rgba(239, 68, 68, 0.25)",
+    width: 29,
+    height: 29,
+    borderRadius: 5,
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
     cursor: "pointer",
   },
   loadingWrap: {
-    padding: 40,
+    padding: 44,
     textAlign: "center",
-    color: "#71717a",
+    color: "var(--hagon-text-muted)",
+    fontSize: 12,
   },
   emptyWrap: {
     padding: 60,

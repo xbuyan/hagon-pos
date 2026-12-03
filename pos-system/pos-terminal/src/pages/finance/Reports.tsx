@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Product, ReorderSuggestionRow, Sale, StockMovementRow, StockValuationRow } from "@/types";
+import { ReorderSuggestionRow, Sale, StockMovementRow, StockValuationRow } from "@/types";
 import { DataService } from "@/api/dataService";
 import { formatMoney } from "@/hooks/money";
 import {
@@ -96,7 +96,7 @@ export default function Reports() {
   if (loading) {
     return (
       <div style={styles.container}>
-        <div style={{ padding: 40, textAlign: "center", color: "#94a3b8" }}>Loading reports & analytics...</div>
+        <div style={{ padding: 40, textAlign: "center", color: "var(--hagon-text-muted)" }}>Loading reports & analytics...</div>
       </div>
     );
   }
@@ -138,28 +138,28 @@ export default function Reports() {
       <div style={styles.twoCols}>
         <div style={styles.panelCard}>
           <div style={styles.panelHeader}>
-            <div style={{ fontWeight: 700, fontSize: 16, color: "#f8fafc" }}>
+            <div style={{ fontWeight: 700, fontSize: 16, color: "var(--hagon-text-pure)" }}>
               Restock Alerts
             </div>
-            <div style={{ fontSize: 12, color: "#64748b" }}>Products below reorder level</div>
+            <div style={{ fontSize: 12, color: "var(--hagon-text-dark)" }}>Products below reorder level</div>
           </div>
 
           <div style={{ display: "grid", gap: 10 }}>
             {reorderSuggestions.length === 0 ? (
-              <div style={{ color: "#94a3b8", padding: "12px 0" }}>No reorder alerts. Stock is healthy across the catalog.</div>
+              <div style={{ color: "var(--hagon-text-muted)", padding: "12px 0" }}>No reorder alerts. Stock is healthy across the catalog.</div>
             ) : (
               reorderSuggestions.slice(0, 5).map((item) => (
                 <div key={item.product_id} style={{
-                  background: "rgba(15, 23, 42, 0.65)",
-                  border: "1px solid rgba(148, 163, 184, 0.2)",
+                  background: "var(--hagon-surface-2)",
+                  border: "1px solid var(--hagon-border)",
                   borderRadius: 12,
                   padding: 12,
                 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                    <div style={{ fontWeight: 700, color: "#f8fafc" }}>{item.product_name}</div>
+                    <div style={{ fontWeight: 700, color: "var(--hagon-text-pure)" }}>{item.product_name}</div>
                     <div style={{ color: "#f59e0b", fontWeight: 700 }}>{item.suggested_order_qty} units</div>
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8, color: "#cbd5e1", fontSize: 12 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8, color: "var(--hagon-text-muted)", fontSize: 12 }}>
                     <span>On hand: {item.stock_on_hand}</span>
                     <span>Reorder: {item.reorder_level}</span>
                     <span>Lead: {item.lead_time_days}d</span>
@@ -172,10 +172,10 @@ export default function Reports() {
 
         <div style={styles.panelCard}>
           <div style={styles.panelHeader}>
-            <div style={{ fontWeight: 700, fontSize: 16, color: "#f8fafc" }}>
+            <div style={{ fontWeight: 700, fontSize: 16, color: "var(--hagon-text-pure)" }}>
               Recent Stock Ledger
             </div>
-            <div style={{ fontSize: 12, color: "#64748b" }}>Latest inventory movements</div>
+            <div style={{ fontSize: 12, color: "var(--hagon-text-dark)" }}>Latest inventory movements</div>
           </div>
 
           <table style={styles.table}>
@@ -191,8 +191,8 @@ export default function Reports() {
               {stockMovements.map((movement) => (
                 <tr key={movement.id} style={styles.tableRow}>
                   <td style={styles.td}>
-                    <div style={{ fontWeight: 600, color: "#f8fafc" }}>{movement.product_name}</div>
-                    <div style={{ color: "#94a3b8", fontSize: 11 }}>{movement.warehouse_name}</div>
+                    <div style={{ fontWeight: 600, color: "var(--hagon-text-pure)" }}>{movement.product_name}</div>
+                    <div style={{ color: "var(--hagon-text-muted)", fontSize: 11 }}>{movement.warehouse_name}</div>
                   </td>
                   <td style={{ ...styles.td, textAlign: "center", fontWeight: 700, color: "#93c5fd" }}>
                     {movement.movement_type}
@@ -200,7 +200,7 @@ export default function Reports() {
                   <td style={{ ...styles.td, textAlign: "center", fontWeight: 700, color: movement.change_qty >= 0 ? "#34d399" : "#fca5a5" }}>
                     {movement.change_qty >= 0 ? "+" : ""}{movement.change_qty}
                   </td>
-                  <td style={{ ...styles.td, textAlign: "right", color: "#cbd5e1" }}>
+                  <td style={{ ...styles.td, textAlign: "right", color: "var(--hagon-text-muted)" }}>
                     {new Date(movement.created_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}
                   </td>
                 </tr>
@@ -248,10 +248,10 @@ export default function Reports() {
       {/* Payment Method Breakdown */}
       <div style={styles.panelCard}>
         <div style={styles.panelHeader}>
-          <div style={{ fontWeight: 700, fontSize: 16, color: "#f8fafc" }}>
+          <div style={{ fontWeight: 700, fontSize: 16, color: "var(--hagon-text-pure)" }}>
             Revenue by Payment Method
           </div>
-          <div style={{ fontSize: 12, color: "#64748b" }}>
+          <div style={{ fontSize: 12, color: "var(--hagon-text-dark)" }}>
             Distribution across checkout channels
           </div>
         </div>
@@ -261,7 +261,7 @@ export default function Reports() {
           <div style={styles.methodBox}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
               <Banknote size={18} color="#34d399" />
-              <span style={{ fontWeight: 600, color: "#e2e8f0" }}>Cash Till</span>
+              <span style={{ fontWeight: 600, color: "var(--hagon-text-main)" }}>Cash Till</span>
             </div>
             <div style={styles.methodAmount}>{formatMoney(cashTotal)}</div>
             <div style={styles.methodPct}>
@@ -273,7 +273,7 @@ export default function Reports() {
           <div style={styles.methodBox}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
               <Smartphone size={18} color="#60a5fa" />
-              <span style={{ fontWeight: 600, color: "#e2e8f0" }}>M-Pesa Mobile</span>
+              <span style={{ fontWeight: 600, color: "var(--hagon-text-main)" }}>M-Pesa Mobile</span>
             </div>
             <div style={styles.methodAmount}>{formatMoney(mpesaTotal)}</div>
             <div style={styles.methodPct}>
@@ -285,7 +285,7 @@ export default function Reports() {
           <div style={styles.methodBox}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
               <CreditCard size={18} color="#f59e0b" />
-              <span style={{ fontWeight: 600, color: "#e2e8f0" }}>Credit &amp; Debit Card</span>
+              <span style={{ fontWeight: 600, color: "var(--hagon-text-main)" }}>Credit &amp; Debit Card</span>
             </div>
             <div style={styles.methodAmount}>{formatMoney(cardTotal)}</div>
             <div style={styles.methodPct}>
@@ -296,8 +296,8 @@ export default function Reports() {
           {/* Other */}
           <div style={styles.methodBox}>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-              <Layers size={18} color="#94a3b8" />
-              <span style={{ fontWeight: 600, color: "#e2e8f0" }}>Other / Split</span>
+              <Layers size={18} color="var(--hagon-text-muted)" />
+              <span style={{ fontWeight: 600, color: "var(--hagon-text-main)" }}>Other / Split</span>
             </div>
             <div style={styles.methodAmount}>{formatMoney(otherTotal)}</div>
             <div style={styles.methodPct}>
@@ -312,10 +312,10 @@ export default function Reports() {
         {/* Top selling products */}
         <div style={styles.panelCard}>
           <div style={styles.panelHeader}>
-            <div style={{ fontWeight: 700, fontSize: 16, color: "#f8fafc" }}>
+            <div style={{ fontWeight: 700, fontSize: 16, color: "var(--hagon-text-pure)" }}>
               Top Selling Products
             </div>
-            <div style={{ fontSize: 12, color: "#64748b" }}>Ranked by total revenue</div>
+            <div style={{ fontSize: 12, color: "var(--hagon-text-dark)" }}>Ranked by total revenue</div>
           </div>
 
           <table style={styles.table}>
@@ -330,7 +330,7 @@ export default function Reports() {
               {topProducts.map((p, idx) => (
                 <tr key={idx} style={styles.tableRow}>
                   <td style={styles.td}>
-                    <div style={{ fontWeight: 600, color: "#f8fafc" }}>{p.name}</div>
+                    <div style={{ fontWeight: 600, color: "var(--hagon-text-pure)" }}>{p.name}</div>
                   </td>
                   <td style={{ ...styles.td, textAlign: "center", fontWeight: 700 }}>
                     {p.qty}
@@ -347,10 +347,10 @@ export default function Reports() {
         {/* Stock Valuation by Category */}
         <div style={styles.panelCard}>
           <div style={styles.panelHeader}>
-            <div style={{ fontWeight: 700, fontSize: 16, color: "#f8fafc" }}>
+            <div style={{ fontWeight: 700, fontSize: 16, color: "var(--hagon-text-pure)" }}>
               Stock Valuation by Category
             </div>
-            <div style={{ fontSize: 12, color: "#64748b" }}>Valuation at cost price</div>
+            <div style={{ fontSize: 12, color: "var(--hagon-text-dark)" }}>Valuation at cost price</div>
           </div>
 
           <table style={styles.table}>
@@ -365,9 +365,9 @@ export default function Reports() {
               {valuationRows.map((v, idx) => (
                 <tr key={idx} style={styles.tableRow}>
                   <td style={styles.td}>
-                    <span style={{ fontWeight: 600, color: "#f8fafc" }}>{v.category_name}</span>
+                    <span style={{ fontWeight: 600, color: "var(--hagon-text-pure)" }}>{v.category_name}</span>
                   </td>
-                  <td style={{ ...styles.td, textAlign: "center", color: "#94a3b8" }}>
+                  <td style={{ ...styles.td, textAlign: "center", color: "var(--hagon-text-muted)" }}>
                     {v.total_quantity}
                   </td>
                   <td style={{ ...styles.td, textAlign: "right", fontWeight: 700, color: "#60a5fa" }}>
@@ -389,7 +389,7 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     flexDirection: "column",
     gap: 20,
-    backgroundColor: "#09090b",
+    backgroundColor: "var(--hagon-bg)",
     minHeight: "100%",
   },
   topHeader: {
@@ -402,18 +402,18 @@ const styles: Record<string, React.CSSProperties> = {
   pageTitle: {
     fontSize: 22,
     fontWeight: 900,
-    color: "#f4f4f5",
+    color: "var(--hagon-text-main)",
     letterSpacing: "0.02em",
   },
   pageSubtitle: {
     fontSize: 12.5,
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
     marginTop: 2,
   },
   rangeSelector: {
     display: "flex",
-    backgroundColor: "#18181b",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-2)",
+    border: "1px solid var(--hagon-border)",
     padding: 3,
     borderRadius: 6,
   },
@@ -421,15 +421,15 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "5px 12px",
     borderRadius: 4,
     background: "transparent",
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
     fontSize: 11.5,
     fontWeight: 600,
     border: "none",
     cursor: "pointer",
   },
   rangeBtnActive: {
-    backgroundColor: "#dc2626",
-    color: "#fff",
+    backgroundColor: "var(--hagon-red)",
+    color: "var(--hagon-text-pure)",
     fontWeight: 700,
   },
   kpiGrid: {
@@ -438,8 +438,8 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 16,
   },
   kpiCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
     padding: "16px 18px",
     display: "flex",
@@ -449,22 +449,22 @@ const styles: Record<string, React.CSSProperties> = {
   kpiLabel: {
     fontSize: 10.5,
     fontWeight: 800,
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
     letterSpacing: "0.06em",
   },
   kpiValue: {
     fontSize: 24,
     fontWeight: 900,
-    color: "#f4f4f5",
+    color: "var(--hagon-text-main)",
     fontFamily: "'JetBrains Mono', monospace",
   },
   kpiSub: {
     fontSize: 11.5,
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
   },
   panelCard: {
-    backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
     padding: 18,
   },
@@ -477,20 +477,20 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 14,
   },
   methodBox: {
-    backgroundColor: "#18181b",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-2)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
     padding: 14,
   },
   methodAmount: {
     fontSize: 17,
     fontWeight: 900,
-    color: "#f4f4f5",
+    color: "var(--hagon-text-main)",
     fontFamily: "'JetBrains Mono', monospace",
   },
   methodPct: {
     fontSize: 10.5,
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
     marginTop: 4,
   },
   twoCols: {
@@ -504,22 +504,22 @@ const styles: Record<string, React.CSSProperties> = {
     fontSize: 12.5,
   },
   tableHeadRow: {
-    backgroundColor: "#18181b",
-    borderBottom: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-2)",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   th: {
     textAlign: "left",
     padding: "10px 12px",
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
     fontSize: 10.5,
     fontWeight: 800,
     letterSpacing: "0.04em",
   },
   tableRow: {
-    borderBottom: "1px solid #27272a",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   td: {
     padding: "10px 12px",
-    color: "#e4e4e7",
+    color: "var(--hagon-text-main)",
   },
 };

@@ -92,7 +92,7 @@ export default function HagonAssistantDrawer({ isOpen, onClose }: Props) {
         <div style={styles.header}>
           <div style={styles.headerTitleRow}>
             <div style={styles.aiBadge}>
-              <Sparkles size={16} color="#ffffff" />
+              <Sparkles size={16} color="var(--hagon-text-pure)" />
             </div>
             <div>
               <div style={styles.title}>Hagon AI Operator</div>
@@ -110,7 +110,7 @@ export default function HagonAssistantDrawer({ isOpen, onClose }: Props) {
             style={styles.chip}
             onClick={() => handleQuery("Summarize today's sales and revenue")}
           >
-            <TrendingUp size={12} color="#dc2626" />
+            <TrendingUp size={12} color="var(--hagon-red)" />
             <span>Today's Sales</span>
           </button>
           <button
@@ -124,7 +124,7 @@ export default function HagonAssistantDrawer({ isOpen, onClose }: Props) {
             style={styles.chip}
             onClick={() => handleQuery("How should I prioritize inventory replenishment?")}
           >
-            <RotateCw size={12} color="#3b82f6" />
+            <RotateCw size={12} color="var(--hagon-red)" />
             <span>Replenishment Advice</span>
           </button>
           <button
@@ -148,9 +148,9 @@ export default function HagonAssistantDrawer({ isOpen, onClose }: Props) {
             >
               <div style={styles.msgAvatar}>
                 {m.sender === "user" ? (
-                  <User size={14} color="#a1a1aa" />
+                  <User size={14} color="var(--hagon-text-muted)" />
                 ) : (
-                  <Bot size={14} color="#dc2626" />
+                  <Bot size={14} color="var(--hagon-red)" />
                 )}
               </div>
               <div
@@ -169,10 +169,10 @@ export default function HagonAssistantDrawer({ isOpen, onClose }: Props) {
           {thinking && (
             <div style={{ ...styles.msgRow, ...styles.msgRowAssistant }}>
               <div style={styles.msgAvatar}>
-                <Bot size={14} color="#dc2626" />
+                <Bot size={14} color="var(--hagon-red)" />
               </div>
               <div style={{ ...styles.msgBubble, ...styles.msgBubbleAssistant }}>
-                <span style={{ fontSize: 12, color: "#a1a1aa" }}>Reviewing your store data...</span>
+                <span style={{ fontSize: 12, color: "var(--hagon-text-muted)" }}>Reviewing your store data...</span>
               </div>
             </div>
           )}
@@ -195,7 +195,7 @@ export default function HagonAssistantDrawer({ isOpen, onClose }: Props) {
             disabled={thinking}
           />
           <button style={styles.sendBtn} type="submit" disabled={!input.trim() || thinking}>
-            <Send size={15} color="#fff" />
+            <Send size={15} color="var(--hagon-text-pure)" />
           </button>
         </form>
       </div>
@@ -217,8 +217,8 @@ const styles: Record<string, React.CSSProperties> = {
     width: "100%",
     maxWidth: 440,
     height: "100%",
-    backgroundColor: "#0d0d10",
-    borderLeft: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-0)",
+    borderLeft: "1px solid var(--hagon-border)",
     display: "flex",
     flexDirection: "column",
     boxShadow: "-10px 0 35px rgba(0, 0, 0, 0.8)",
@@ -228,8 +228,8 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: "space-between",
     alignItems: "center",
     padding: "16px 20px",
-    backgroundColor: "#141417",
-    borderBottom: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   headerTitleRow: {
     display: "flex",
@@ -240,7 +240,7 @@ const styles: Record<string, React.CSSProperties> = {
     width: 36,
     height: 36,
     borderRadius: 8,
-    backgroundColor: "#dc2626",
+    backgroundColor: "var(--hagon-red)",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
@@ -249,19 +249,19 @@ const styles: Record<string, React.CSSProperties> = {
   title: {
     fontSize: 15,
     fontWeight: 800,
-    color: "#ffffff",
+    color: "var(--hagon-text-pure)",
     letterSpacing: "-0.01em",
   },
   subtitle: {
     fontSize: 11,
-    color: "#a1a1aa",
+    color: "var(--hagon-text-muted)",
   },
   closeBtn: {
     width: 32,
     height: 32,
     borderRadius: 6,
-    backgroundColor: "#1f1f23",
-    color: "#a1a1aa",
+    backgroundColor: "var(--hagon-surface-2)",
+    color: "var(--hagon-text-muted)",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
@@ -271,8 +271,8 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 6,
     padding: "12px 16px",
     overflowX: "auto",
-    backgroundColor: "#111114",
-    borderBottom: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-0)",
+    borderBottom: "1px solid var(--hagon-border)",
   },
   chip: {
     display: "flex",
@@ -280,9 +280,9 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 6,
     padding: "5px 10px",
     borderRadius: 6,
-    backgroundColor: "#1a1a1e",
-    border: "1px solid #27272a",
-    color: "#d4d4d8",
+    backgroundColor: "var(--hagon-surface-2)",
+    border: "1px solid var(--hagon-border)",
+    color: "var(--hagon-text-main)",
     fontSize: 11.5,
     fontWeight: 600,
     whiteSpace: "nowrap",
@@ -310,8 +310,8 @@ const styles: Record<string, React.CSSProperties> = {
     width: 28,
     height: 28,
     borderRadius: 6,
-    backgroundColor: "#18181b",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-2)",
+    border: "1px solid var(--hagon-border)",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
@@ -326,47 +326,47 @@ const styles: Record<string, React.CSSProperties> = {
     lineHeight: 1.45,
   },
   msgBubbleUser: {
-    backgroundColor: "#27272a",
-    color: "#ffffff",
+    backgroundColor: "var(--hagon-surface-3)",
+    color: "var(--hagon-text-pure)",
     borderTopRightRadius: 2,
   },
   msgBubbleAssistant: {
-    backgroundColor: "#16161a",
-    color: "#f4f4f5",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    color: "var(--hagon-text-main)",
+    border: "1px solid var(--hagon-border)",
     borderTopLeftRadius: 2,
   },
   bubbleBadge: {
     fontSize: 9.5,
     fontWeight: 800,
-    color: "#dc2626",
+    color: "var(--hagon-red)",
     letterSpacing: "0.06em",
     marginBottom: 4,
     fontFamily: "'JetBrains Mono', monospace",
   },
   bubbleText: {
-    color: "#e4e4e7",
+    color: "var(--hagon-text-main)",
   },
   bubbleTime: {
     fontSize: 10,
-    color: "#71717a",
+    color: "var(--hagon-text-dark)",
     textAlign: "right",
     marginTop: 6,
   },
   inputArea: {
     padding: "14px 16px",
-    backgroundColor: "#141417",
-    borderTop: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-1)",
+    borderTop: "1px solid var(--hagon-border)",
     display: "flex",
     gap: 10,
   },
   inputField: {
     flex: 1,
-    backgroundColor: "#0d0d10",
-    border: "1px solid #27272a",
+    backgroundColor: "var(--hagon-surface-0)",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 8,
     padding: "10px 14px",
-    color: "#ffffff",
+    color: "var(--hagon-text-pure)",
     fontSize: 13,
     outline: "none",
   },
@@ -374,7 +374,7 @@ const styles: Record<string, React.CSSProperties> = {
     width: 40,
     height: 40,
     borderRadius: 8,
-    backgroundColor: "#dc2626",
+    backgroundColor: "var(--hagon-red)",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",

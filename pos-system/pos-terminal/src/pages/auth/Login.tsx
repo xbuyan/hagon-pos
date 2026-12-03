@@ -27,7 +27,7 @@ export default function Login() {
   }
 
   return (
-    <div style={styles.wrap}>
+    <div style={styles.wrap} className="login-page">
       <div style={styles.card}>
         <div style={styles.header}>
           <div style={styles.logoBadge}>
@@ -97,7 +97,7 @@ const styles: Record<string, React.CSSProperties> = {
   },
   card: {
     backgroundColor: "#121215",
-    border: "1px solid #27272a",
+    border: "1px solid var(--hagon-border)",
     padding: "36px 32px",
     borderRadius: 12,
     width: "100%",
@@ -159,7 +159,7 @@ const styles: Record<string, React.CSSProperties> = {
     display: "flex",
     alignItems: "center",
     backgroundColor: "#18181b",
-    border: "1px solid #27272a",
+    border: "1px solid var(--hagon-border)",
     borderRadius: 6,
   },
   input: {
@@ -196,7 +196,7 @@ const styles: Record<string, React.CSSProperties> = {
     boxShadow: "0 4px 14px rgba(220, 38, 38, 0.4)",
   },
   demoSection: {
-    borderTop: "1px solid #27272a",
+    borderTop: "1px solid var(--hagon-border)",
     paddingTop: 16,
     display: "flex",
     flexDirection: "column",
@@ -220,7 +220,7 @@ const styles: Record<string, React.CSSProperties> = {
     padding: "7px 8px",
     borderRadius: 6,
     backgroundColor: "#18181b",
-    border: "1px solid #27272a",
+    border: "1px solid var(--hagon-border)",
     color: "#e4e4e7",
     fontSize: 11,
     fontWeight: 700,

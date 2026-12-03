@@ -98,7 +98,7 @@ export default function ProductModal({
       <div style={styles.modalBox}>
         <div style={styles.header}>
           <div style={styles.headerLeft}>
-            <Package size={18} color="#3b82f6" />
+            <Package size={18} color="var(--hagon-red)" />
             <div>
               <h2 style={styles.title}>
                 {product ? "Edit Product" : "Add New Product"}
@@ -262,7 +262,7 @@ export default function ProductModal({
               onChange={(e) => setActive(e.target.checked)}
               style={styles.checkbox}
             />
-            <label htmlFor="activeProductCheck" style={{ fontSize: 13, color: "#cbd5e1" }}>
+            <label htmlFor="activeProductCheck" style={{ fontSize: 13, color: "var(--hagon-text-main)" }}>
               Active in POS catalog (visible for till checkout)
             </label>
           </div>
@@ -285,7 +285,7 @@ export default function ProductModal({
 
 const styles: Record<string, React.CSSProperties> = {
   modalBox: {
-    backgroundColor: "#111827",
+    backgroundColor: "var(--hagon-surface-1)",
     border: "1px solid #1f2937",
     borderRadius: 16,
     width: "100%",
@@ -302,7 +302,7 @@ const styles: Record<string, React.CSSProperties> = {
     alignItems: "center",
     padding: "16px 20px",
     borderBottom: "1px solid #1f2937",
-    backgroundColor: "#151e2e",
+    backgroundColor: "var(--hagon-surface-2)",
   },
   headerLeft: {
     display: "flex",
@@ -312,18 +312,18 @@ const styles: Record<string, React.CSSProperties> = {
   title: {
     fontSize: 16,
     fontWeight: 700,
-    color: "#f8fafc",
+    color: "var(--hagon-text-pure)",
   },
   subtitle: {
     fontSize: 12,
-    color: "#94a3b8",
+    color: "var(--hagon-text-muted)",
   },
   closeBtn: {
     width: 32,
     height: 32,
     borderRadius: 8,
-    background: "#1f2937",
-    color: "#9ca3af",
+    background: "var(--hagon-border)",
+    color: "var(--hagon-text-muted)",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
@@ -354,39 +354,39 @@ const styles: Record<string, React.CSSProperties> = {
   label: {
     fontSize: 12,
     fontWeight: 600,
-    color: "#cbd5e1",
+    color: "var(--hagon-text-main)",
   },
   input: {
-    backgroundColor: "#141c2c",
+    backgroundColor: "var(--hagon-bg)",
     border: "1px solid #28374f",
     borderRadius: 8,
     padding: "9px 12px",
-    color: "#f8fafc",
+    color: "var(--hagon-text-pure)",
     fontSize: 13,
     outline: "none",
   },
   inputHighlight: {
-    backgroundColor: "#141c2c",
-    border: "1px solid #3b82f6",
+    backgroundColor: "var(--hagon-bg)",
+    border: "1px solid var(--hagon-primary)",
     borderRadius: 8,
     padding: "9px 12px",
-    color: "#60a5fa",
+    color: "var(--hagon-primary)",
     fontSize: 14,
     fontWeight: 700,
     outline: "none",
   },
   select: {
-    backgroundColor: "#141c2c",
+    backgroundColor: "var(--hagon-bg)",
     border: "1px solid #28374f",
     borderRadius: 8,
     padding: "9px 12px",
-    color: "#f8fafc",
+    color: "var(--hagon-text-pure)",
     fontSize: 13,
     outline: "none",
   },
   inlineActionBtn: {
     background: "transparent",
-    color: "#3b82f6",
+    color: "var(--hagon-primary)",
     fontSize: 11,
     fontWeight: 600,
     display: "flex",
@@ -395,7 +395,7 @@ const styles: Record<string, React.CSSProperties> = {
     padding: 0,
   },
   pricingCard: {
-    background: "#141c2c",
+    background: "var(--hagon-bg)",
     padding: 12,
     borderRadius: 10,
     border: "1px solid #1e293b",
@@ -420,7 +420,7 @@ const styles: Record<string, React.CSSProperties> = {
   checkbox: {
     width: 16,
     height: 16,
-    accentColor: "#3b82f6",
+    accentColor: "var(--hagon-primary)",
   },
   errorBox: {
     backgroundColor: "rgba(239, 68, 68, 0.15)",
@@ -437,14 +437,14 @@ const styles: Record<string, React.CSSProperties> = {
     marginTop: 8,
   },
   cancelBtn: {
-    backgroundColor: "#1e293b",
-    color: "#cbd5e1",
+    backgroundColor: "var(--hagon-surface-3)",
+    color: "var(--hagon-text-main)",
     padding: "10px 18px",
     borderRadius: 8,
     fontSize: 13,
   },
   saveBtn: {
-    backgroundColor: "#dc2626",
+    backgroundColor: "var(--hagon-primary)",
     color: "#fff",
     fontWeight: 600,
     padding: "10px 20px",

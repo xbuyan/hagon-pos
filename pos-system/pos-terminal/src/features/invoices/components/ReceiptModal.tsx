@@ -410,7 +410,7 @@ const styles: Record<string, React.CSSProperties> = {
     background: "#160e10",
     padding: 3,
     borderRadius: 6,
-    border: "1px solid #27272a",
+    border: "1px solid var(--hagon-border)",
   },
   formatBtn: {
     padding: "4px 10px",
@@ -536,7 +536,7 @@ const styles: Record<string, React.CSSProperties> = {
     justifyContent: "space-between",
     padding: "12px 18px",
     backgroundColor: "#18181b",
-    borderTop: "1px solid #27272a",
+    borderTop: "1px solid var(--hagon-border)",
   },
   actionButtons: {
     display: "flex",
@@ -567,7 +567,7 @@ const styles: Record<string, React.CSSProperties> = {
     gap: 6,
     backgroundColor: "#27272a",
     color: "#f4f4f5",
-    border: "1px solid #3f3f46",
+    border: "1px solid var(--hagon-border-strong)",
     padding: "8px 12px",
     borderRadius: 6,
     fontSize: 12.5,

@@ -41,7 +41,7 @@ export default function InvoiceFilters({
     <section style={styles.container} aria-label="Filter invoices">
       <div style={styles.mainRow}>
         <div style={styles.searchBox}>
-          <Search size={16} color="#94a3b8" />
+          <Search size={16} color="var(--hagon-text-muted)" />
           <input
             style={styles.searchInput}
             placeholder="Search receipt #, customer name, or cashier..."
@@ -93,16 +93,97 @@ export default function InvoiceFilters({
 }
 
 const styles: Record<string, React.CSSProperties> = {
-  container: { display: "flex", flexDirection: "column", gap: 12, padding: 16, border: "1px solid #27272a", borderRadius: 8, background: "#121215" },
-  mainRow: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap" },
-  searchBox: { display: "flex", alignItems: "center", gap: 4, minWidth: 260, flex: 1, padding: "0 12px", border: "1px solid #27272a", borderRadius: 6, background: "#09090b" },
-  searchInput: { width: "100%", padding: "9px 10px", border: "none", outline: "none", background: "transparent", color: "#f4f4f5", fontSize: 13 },
-  presetGroup: { display: "flex", gap: 6, flexWrap: "wrap" },
-  presetButton: { padding: "6px 12px", border: "1px solid #27272a", borderRadius: 6, background: "#18181b", color: "#a1a1aa", fontSize: 11.5, fontWeight: 600, cursor: "pointer" },
-  presetButtonActive: { background: "#dc2626", color: "#ffffff", borderColor: "#ef4444", fontWeight: 700 },
-  subRow: { display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", paddingTop: 10, borderTop: "1px solid #27272a" },
-  filterItem: { display: "flex", alignItems: "center", gap: 8 },
-  label: { color: "#71717a", fontSize: 11, fontWeight: 700 },
-  select: { padding: "6px 10px", border: "1px solid #27272a", borderRadius: 6, outline: "none", background: "#09090b", color: "#f4f4f5", fontSize: 12 },
-  dateInput: { padding: "5px 8px", border: "1px solid #27272a", borderRadius: 6, outline: "none", background: "#09090b", color: "#f4f4f5", fontSize: 12 },
+  container: {
+    display: "flex",
+    flexDirection: "column",
+    gap: 13,
+    padding: 16,
+    border: "1px solid var(--hagon-border)",
+    borderRadius: 8,
+    background: "var(--hagon-surface-1)",
+  },
+  mainRow: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 14,
+    flexWrap: "wrap",
+  },
+  searchBox: {
+    display: "flex",
+    alignItems: "center",
+    gap: 6,
+    minWidth: 260,
+    flex: 1,
+    padding: "0 12px",
+    border: "1px solid var(--hagon-border-strong)",
+    borderRadius: 6,
+    background: "var(--hagon-bg)",
+  },
+  searchInput: {
+    width: "100%",
+    padding: "10px 8px",
+    border: "none",
+    outline: "none",
+    background: "transparent",
+    color: "var(--hagon-text-main)",
+    fontSize: 12.5,
+  },
+  presetGroup: {
+    display: "flex",
+    gap: 6,
+    flexWrap: "wrap",
+  },
+  presetButton: {
+    padding: "7px 11px",
+    border: "1px solid var(--hagon-border)",
+    borderRadius: 5,
+    background: "var(--hagon-surface-2)",
+    color: "var(--hagon-text-muted)",
+    fontSize: 11,
+    fontWeight: 650,
+    cursor: "pointer",
+  },
+  presetButtonActive: {
+    background: "var(--hagon-primary-soft)",
+    color: "var(--hagon-primary)",
+    borderColor: "var(--hagon-primary)",
+    fontWeight: 800,
+  },
+  subRow: {
+    display: "flex",
+    alignItems: "center",
+    gap: 18,
+    flexWrap: "wrap",
+    paddingTop: 12,
+    borderTop: "1px solid var(--hagon-border)",
+  },
+  filterItem: {
+    display: "flex",
+    alignItems: "center",
+    gap: 8,
+  },
+  label: {
+    color: "var(--hagon-text-muted)",
+    fontSize: 10.5,
+    fontWeight: 750,
+  },
+  select: {
+    padding: "7px 10px",
+    border: "1px solid var(--hagon-border-strong)",
+    borderRadius: 5,
+    outline: "none",
+    background: "var(--hagon-bg)",
+    color: "var(--hagon-text-main)",
+    fontSize: 11.5,
+  },
+  dateInput: {
+    padding: "6px 8px",
+    border: "1px solid var(--hagon-border-strong)",
+    borderRadius: 5,
+    outline: "none",
+    background: "var(--hagon-bg)",
+    color: "var(--hagon-text-main)",
+    fontSize: 11.5,
+  },
 };
